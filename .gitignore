@@ -5,3 +5,7 @@
 /org-e2e/journey.sh
 /components/**/org-e2e/run
 /components/**/org-e2e/journey.sh
+
+# Product checks import these Python commands directly from the checkout.
+/bin/__pycache__/
+/libexec/__pycache__/
