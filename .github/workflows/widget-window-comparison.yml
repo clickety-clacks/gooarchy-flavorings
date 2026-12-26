@@ -1,0 +1,50 @@
+name: Compare shipped widget windows
+on:
+  push:
+    branches: [verify/widget-window-pair]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Extract the two revisions
+        env:
+          BASELINE: 5369ced79958755aa44d81200e6de205397ff368
+          CANDIDATE: 356fcb1ee24ae81c5d3975bd870c9bd80bfeb0f0
+        run: |
+          mkdir -p "$RUNNER_TEMP/widget-inputs" "$RUNNER_TEMP/widget-evidence"
+          for pair in "baseline $BASELINE" "candidate $CANDIDATE"; do
+            read -r name oid <<< "$pair"
+            git fetch --no-tags --depth=1 origin "$oid"
+            mkdir -p "$RUNNER_TEMP/widget-inputs/$name"
+            git archive "$oid" | tar -xC "$RUNNER_TEMP/widget-inputs/$name"
+            echo "$name $oid" >> "$RUNNER_TEMP/widget-evidence/revisions.txt"
+          done
+      - name: Prepare the graphical fixture
+        run: |
+          docker build --pull --build-arg "RUN_UID=$(id -u)" --build-arg "RUN_GID=$(id -g)" -t widget-window-ci - <<'DOCKER'
+          FROM archlinux:base-devel
+          RUN pacman -Syu --noconfirm --needed archlinux-keyring quickshell qt6-declarative qt6-wayland qt6-svg mesa wayfire grim dbus python-gobject sudo systemd ttf-dejavu adwaita-icon-theme
+          ARG RUN_UID
+          ARG RUN_GID
+          RUN getent group "$RUN_GID" >/dev/null || groupadd --gid "$RUN_GID" comparison
+          RUN getent passwd "$RUN_UID" >/dev/null || useradd --uid "$RUN_UID" --gid "$RUN_GID" --no-create-home comparison
+          ENV LANG=C.UTF-8
+          DOCKER
+          docker image inspect --format '{{.Id}}' widget-window-ci > "$RUNNER_TEMP/widget-evidence/image.txt"
+      - name: Exercise actual windows and measure launches
+        run: |
+          docker run --rm --init --network none --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/widget-evidence:/evidence" -v "$RUNNER_TEMP/widget-inputs:/inputs:ro" \
+            -v "$PWD/verification:/runner:ro" widget-window-ci bash /runner/run-pair.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: widget-window-comparison
+          path: ${{ runner.temp }}/widget-evidence/
