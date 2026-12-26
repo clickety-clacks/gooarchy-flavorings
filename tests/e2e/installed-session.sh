@@ -65,3 +65,20 @@ else
     expect "$(gooarchy-theme)" 'light (Sunlight schedule: off)'
     echo 'PASS installed defaults, manual theme across session startup and Sunlight settings'
 fi
+
+# A repeated manual pick still reports the schedule and respects session ownership.
+for pick in light light; do
+    gooarchy-theme "$pick" 2>"$XDG_RUNTIME_DIR/pick-message"
+    expect "$(gsettings get org.gnome.desktop.interface color-scheme)" "'prefer-light'"
+    if [ "$1" = omarchy ]; then
+        grep -Fq 'next scheduled sunrise or sunset' "$XDG_RUNTIME_DIR/pick-message"
+        cmp "$XDG_RUNTIME_DIR/original-ghostty" "$XDG_CONFIG_HOME/ghostty/config"
+        test ! -e "$XDG_CONFIG_HOME/gooarchy/current-theme"
+    elif grep -Fq 'next scheduled sunrise or sunset' "$XDG_RUNTIME_DIR/pick-message"; then
+        echo 'Unexpected Sunlight notice on repeated pick' >&2
+        exit 1
+    fi
+done
+if [ "$1" = gooarchy ]; then
+    /usr/bin/python3 "$(dirname "$0")/installed-integrations.py"
+fi
