@@ -12,3 +12,26 @@ The guest needs Make, Python 3.11 or later, visudo, D-Bus, GNOME desktop schemas
 The PR and merge-group fast checks install the checkout and run this target on a fresh Linux runner.
 
 The runner creates a fresh home and session bus for each case, invokes the installed Scottland autostart hook and reads the resulting desktop settings. On Gooarchy it checks both installed theme variants, a manual change across a second startup and the CLI response to enabling and disabling Sunlight. The second session uses the documented OMARCHY_PATH directory setting to select Omarchy behavior. It checks that login preserves an existing dark preference and Ghostty configuration. Two additional fresh homes run the installed `gooarchy-flavorings-apply` command directly and check that it reports the next scheduled change only when Sunlight is enabled. Scottland's scheduler and graphical session tests run in their respective suites.
+
+## Widget windows
+
+The graphical widget journey is an additional acceptance run. It requires a disposable
+Linux guest with Quickshell, Python GObject/Gio bindings, an X11 display and window
+manager, xdotool, wmctrl, and the install dependencies above. Run it on a fresh private
+session bus; do not run it on a daily desktop:
+
+```sh
+dbus-run-session -- python3 tests/e2e/widget-windows.py --output /tmp/widget-evidence
+```
+
+It stages the ordinary install and launches Weather and System Stats from source,
+staged packages and independent package copies. A WG9 D-Bus publisher supplies initial,
+malformed, invalid, current and updated readings. An observation-only QML timer records
+visible text, window geometry and palette values from the actual scene. The journey
+checks palette reload and scaling, clicks each native window and verifies the Open
+method reaches the publisher, then closes its final window and checks both Quickshell
+and its actual data reader exit. Full window logs and JSON results include startup time
+and process RSS for paired baseline/candidate evidence. These instrumented timings are
+functional-run observations, not a substitute for uninstrumented performance analysis.
+Missing graphical dependencies fail the run; hosted fast checks do not imply that this
+acceptance journey passed.
