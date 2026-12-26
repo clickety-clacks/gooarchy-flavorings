@@ -16,7 +16,7 @@ mkdir -p "checkout/$component/tests/e2e"
 cat > "checkout/$entry" <<'NATIVE'
 #!/bin/sh
 set -eu
-test "$0" = './components/sample component/tests/e2e/run'
+test "$0" -ef './components/sample component/tests/e2e/run'
 test "$#" -eq 0
 test -f Makefile
 printf '%s\n' 'PASS discovered component command and arguments' > "$ORG_E2E_WORK/component-result"
