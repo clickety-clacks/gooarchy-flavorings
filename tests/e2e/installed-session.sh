@@ -11,7 +11,25 @@ expect() {
 autostart=/usr/lib/scottland/autostart.d/45-gooarchy-flavorings
 solar="$XDG_CONFIG_HOME/scottland/solar.ini"
 mkdir -p "$(dirname "$solar")"
-printf '[solar]\nenabled = true\n' > "$solar"
+enabled=true
+if [ "$1" = apply-disabled ]; then
+    enabled=false
+fi
+printf '[solar]\nenabled = %s\n' "$enabled" > "$solar"
+
+case "$1" in
+    apply-enabled|apply-disabled)
+        gooarchy-flavorings-apply > "$XDG_RUNTIME_DIR/apply-message"
+        expect "$(gsettings get org.gnome.desktop.interface color-scheme)" "'prefer-light'"
+        notice=false
+        if grep -Fq 'next scheduled sunrise or sunset' "$XDG_RUNTIME_DIR/apply-message"; then
+            notice=true
+        fi
+        expect "$notice" "$enabled"
+        echo "PASS installed apply notice with Sunlight enabled=$enabled"
+        exit 0
+        ;;
+esac
 
 if [ "$1" = omarchy ]; then
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark
