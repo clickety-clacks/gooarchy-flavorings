@@ -12,12 +12,9 @@ case "${1:-installed}" in
   installed)
     if (($# > 1)); then echo 'Unexpected arguments for installed' >&2; exit 2; fi
     git -C "$root" cat-file -e "$rev:tests/e2e/run"
-    exec "${setup[@]}" -- bash -c '
-      set -eu
-      sudo apt-get update
-      sudo apt-get install -y dconf-cli dconf-gsettings-backend gsettings-desktop-schemas xdg-user-dirs
-      sudo make install
-      exec make test-installed'
+    exec "${setup[@]}" -- bash -c "$(cat "$root/tools/installed-vm")" installed-vm \
+      "${GOOARCHY_TEST_IMAGE:?Supply the Arch cloud image filename from the test pool}" \
+      "${GOOARCHY_VM_IMAGE_SHA256:?Supply the expected Arch image checksum}"
     ;;
   *) echo 'Supply installed, or -- followed by the new component’s native journey command.' >&2; exit 2 ;;
 esac

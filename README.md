@@ -99,9 +99,12 @@ is HEAD. Set `FLAVORINGS_REVISION` to stage another locally available revision.
 Repeated setup refreshes committed source and keeps your local journey edits.
 
 For example, `tools/setup-subproject components/sunlight` stages the installed
-Flavorings and Sunlight suite. Run `sh org-e2e/run linux` from the new directory.
-The disposable Linux guest installs the desktop settings dependencies and the
-package, then exercises its session hook and theme commands as a normal user.
+Flavorings and Sunlight suite. At setup, supply the fleet’s read-only Arch cloud image filename in
+`GOOARCHY_TEST_IMAGE` and its checksum in `GOOARCHY_VM_IMAGE_SHA256`.
+From the new directory run `sh org-e2e/run linux-vm --memory-mib 4608 --cpus 2`.
+The VM boots a fresh overlay, installs the package and desktop dependencies,
+then runs `make test-installed` as an unprivileged guest user. The allocation
+retains the serial log under its results directory.
 
 For a component with its own native journey, commit that journey and supply
 its command, for example `tools/setup-subproject components/editor -- tests/editor/run`.
