@@ -8,11 +8,19 @@ if [ "${1:-}" = --watch-paths ]; then
 fi
 variant=$(/usr/lib/gooarchy-flavorings/gooarchy-theme-lookup 2>/dev/null) || exit 0
 colors=$variant/colors.toml
-pick() { sed -n "s/^$1 *= *\"\(#[0-9a-fA-F]\{6\}\)\".*/\1/p" "$colors" 2>/dev/null | head -1; }
-if [ "${1:-}" = --palette ]; then
-  printf '{"background": "%s", "foreground": "%s", "muted": "%s", "accent": "%s", "alert": "%s", "attention": "%s"}\n' \
-    "$(pick lighter_background)" "$(pick foreground)" "$(pick light_foreground)" "$(pick accent)" \
-    "$(pick red)" "$(pick yellow)"
-  exit 0
-fi
-pick accent
+[ -r "$colors" ] || colors=/dev/null
+# Match the first quoted six-digit value for each key, as the accent hook expects.
+awk -F '"' -v format="${1:-}" '
+  NF >= 3 && $1 ~ /^[a-z_]+ *= *$/ && $2 ~ /^#[0-9a-fA-F]+$/ && length($2) == 7 {
+    key = $1
+    sub(/ *= *$/, "", key)
+    if (!(key in color)) color[key] = $2
+  }
+  END {
+    if (format == "--palette") {
+      printf "{\"background\": \"%s\", \"foreground\": \"%s\", \"muted\": \"%s\", \"accent\": \"%s\", \"alert\": \"%s\", \"attention\": \"%s\"}\n", \
+        color["lighter_background"], color["foreground"], color["light_foreground"], \
+        color["accent"], color["red"], color["yellow"]
+    } else if ("accent" in color) print color["accent"]
+  }
+' "$colors"
