@@ -16,7 +16,7 @@ jobs:
       - name: Extract the two revisions
         env:
           BASELINE: 5369ced79958755aa44d81200e6de205397ff368
-          CANDIDATE: 356fcb1ee24ae81c5d3975bd870c9bd80bfeb0f0
+          CANDIDATE: 2b829ea68c064b047910ab69789517346aa8dda9
         run: |
           mkdir -p "$RUNNER_TEMP/widget-inputs" "$RUNNER_TEMP/widget-evidence"
           for pair in "baseline $BASELINE" "candidate $CANDIDATE"; do
@@ -30,7 +30,7 @@ jobs:
         run: |
           docker build --pull --build-arg "RUN_UID=$(id -u)" --build-arg "RUN_GID=$(id -g)" -t widget-window-ci - <<'DOCKER'
           FROM archlinux:base-devel
-          RUN pacman -Syu --noconfirm --needed archlinux-keyring quickshell qt6-declarative qt6-wayland qt6-svg mesa wayfire grim dbus python-gobject sudo systemd ttf-dejavu adwaita-icon-theme
+          RUN pacman -Syu --noconfirm --needed archlinux-keyring 'quickshell=0.3.2-1' qt6-declarative 'qt6-wayland=6.12.1-1' qt6-svg mesa 'wayfire=0.11.0-1' grim dbus python-gobject sudo systemd ttf-dejavu adwaita-icon-theme
           ARG RUN_UID
           ARG RUN_GID
           RUN getent group "$RUN_GID" >/dev/null || groupadd --gid "$RUN_GID" comparison

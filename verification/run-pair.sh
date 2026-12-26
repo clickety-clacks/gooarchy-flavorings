@@ -20,6 +20,7 @@ for rev in baseline candidate; do
     for widget in weather system-stats; do
         cp -a "$work/stage-$rev/usr/share/scottland/widgets/gooarchy-$widget" "$work/$rev-copies/"
     done
+    dbus-run-session -- python3 /runner/observe-reader.py "$work/$rev-copies/gooarchy-weather/data.py" >"$out/$rev-reader-trace.log" 2>&1
     dbus-run-session -- bash /runner/functional-session.sh "$src" "$out/$rev" > "$out/$rev.log" 2>&1 || result=1
 done
 mkdir "$out/metrics"
