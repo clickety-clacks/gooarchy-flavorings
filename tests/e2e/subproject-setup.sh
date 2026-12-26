@@ -7,11 +7,27 @@ destination=${1:?Usage: subproject-setup.sh NEW_DIRECTORY}
 mkdir -- "$destination"
 cd -- "$destination"
 
-# A fresh contributor checkout prepares the package at its own root.
+# The contributor build prepares the root and each committed component.
 git clone --quiet --no-checkout "$root" checkout
 git -C checkout checkout --quiet --detach "$(git -C "$root" rev-parse HEAD)"
+component='components/sample component'
+entry="$component/tests/e2e/run"
+mkdir -p "checkout/$component/tests/e2e"
+cat > "checkout/$entry" <<'NATIVE'
+#!/bin/sh
+set -eu
+test "$0" = './components/sample component/tests/e2e/run'
+test "$#" -eq 0
+test -f Makefile
+printf '%s\n' 'PASS discovered component command and arguments' > "$ORG_E2E_WORK/component-result"
+NATIVE
+chmod +x "checkout/$entry"
+git -C checkout add -- "$entry"
+git -C checkout -c user.name=Fixture -c user.email=fixture@example.invalid \
+    commit --quiet -m 'Declare a component journey'
+
 env -u FLAVORINGS_REVISION -u GOOARCHY_TEST_IMAGE -u GOOARCHY_VM_IMAGE_SHA256 \
-    checkout/tools/setup-subproject
+    make -C checkout test
 test -x checkout/org-e2e/run
 test -f checkout/org-e2e/journey.sh
 git -C checkout status --porcelain --untracked-files=all > checkout-status
@@ -19,6 +35,15 @@ if [[ -s checkout-status ]]; then
     cat checkout-status >&2
     exit 1
 fi
+
+# Exercise the generated adapter with the same work-directory inputs as the guest.
+generated="checkout/$component/org-e2e"
+test -x "$generated/run"
+mkdir component-work
+cp "$generated/native-input.tar" component-work/
+(cd component-work && ORG_E2E_WORK="$PWD" ORG_E2E_INPUTS="$PWD/inputs" \
+    ORG_E2E_PLATFORM=linux bash "../$generated/journey.sh")
+grep -Fx 'PASS discovered component command and arguments' component-work/component-result
 
 printf '\n# Local checkout journey edit.\n' >> checkout/org-e2e/journey.sh
 cp checkout/org-e2e/journey.sh checkout-journey.sh
