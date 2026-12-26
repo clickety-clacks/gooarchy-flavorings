@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Real Quickshell journey; run under dbus-run-session in a disposable X11 guest."""
+"""Real Quickshell journey; run under dbus-run-session in a disposable Wayfire guest."""
 import argparse
 import json
 import os
 from pathlib import Path
+import shlex
+import socket
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
+import tomllib
 
 import gi
 
@@ -56,6 +60,28 @@ def until(predicate, description, timeout=12):
     raise AssertionError('Timed out: ' + description)
 
 
+def ipc(method, **data):
+    """Wayfire's length-prefixed JSON IPC, without an extra client dependency."""
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(5)
+        client.connect(os.environ['WAYFIRE_SOCKET'])
+        payload = json.dumps(dict(method=method, data=data)).encode()
+        client.sendall(len(payload).to_bytes(4, 'little') + payload)
+
+        def receive(size):
+            result = b''
+            while len(result) < size:
+                part = client.recv(size - len(result))
+                if not part:
+                    raise RuntimeError('Wayfire IPC disconnected')
+                result += part
+            return result
+
+        reply = json.loads(receive(int.from_bytes(receive(4), 'little')))
+        assert not isinstance(reply, dict) or 'error' not in reply, reply
+        return reply
+
+
 class Publisher:
     def __init__(self):
         self.data = '{}'
@@ -89,10 +115,12 @@ def journey(package, kind, route, publisher, palette, output):
     palette.write_text('{}')
     log_path = output / f'{route}-{kind}.log'
     environment = dict(os.environ, SCOTTLAND_WIDGET_ID='test', SCOTTLAND_PALETTE=str(palette),
-                       QT_QPA_PLATFORM='xcb')
+                       QT_QPA_PLATFORM='wayland')
     started = time.monotonic()
     with log_path.open('w') as log:
-        process = subprocess.Popen(['quickshell', '-p', str(shell)], env=environment,
+        manifest = tomllib.loads((package / 'widget.toml').read_text())
+        command = [part.replace('%d', str(package)) for part in shlex.split(manifest['exec'])]
+        process = subprocess.Popen(command, cwd=package, env=environment,
                                    stdout=log, stderr=subprocess.STDOUT)
         reader = None
         try:
@@ -132,25 +160,29 @@ def journey(package, kind, route, publisher, palette, output):
                 publisher.publish({'status': 'current', 'icon': 'weather-clear', 'temperature': '23°C'})
                 normal = expect(['23°C'])
                 publisher.publish({'status': 'stale', 'icon': 'weather-clear', 'temperature': '-12°C', 'updated': 'Earlier today'})
-                expect(['-12°C', 'Updated Earlier today'])
+                before_palette = expect(['-12°C', 'Updated Earlier today'])
             else:
                 publisher.publish({'cpu': 37, 'memory': 62})
                 normal = expect(['CPU 37%', 'Mem 62%'])
                 publisher.publish({'cpu': 0, 'memory': 100})
-                expect(['CPU 0%', 'Mem 100%'])
+                before_palette = expect(['CPU 0%', 'Mem 100%'])
             palette.write_text(json.dumps({'background': '#123456', 'foreground': '#fedcba', 'text_scale': 2}))
             enlarged = expect(['-12°C', 'Updated Earlier today'] if kind == 'weather' else ['CPU 0%', 'Mem 100%'], '#123456')
             assert enlarged['foreground'] == '#fedcba', enlarged
-            assert enlarged['height'] > normal['height'], (normal, enlarged)
-            windows = until(lambda: subprocess.run(['xdotool', 'search', '--pid', str(process.pid), '--name',
-                'Scottland widget:'], capture_output=True, text=True).stdout.split(), 'native window')
-            window = windows[-1]
-            subprocess.run(['xwd', '-silent', '-id', window, '-out',
-                str(output / f'{route}-{kind}.xwd')], check=True)
+            assert enlarged['height'] > before_palette['height'], (before_palette, enlarged)
+            view = until(lambda: next((v for v in ipc('window-rules/list-views')
+                if v.get('pid') == process.pid and v.get('mapped') and
+                v.get('title', '').startswith('Scottland widget:')), None), 'native Wayland view')
+            geometry = view['geometry']
+            (output / f'{route}-{kind}-view.json').write_text(json.dumps(view))
+            subprocess.run(['grim', '-g', f"{geometry['x']},{geometry['y']} {geometry['width']}x{geometry['height']}",
+                str(output / f'{route}-{kind}.png')], check=True)
             before = publisher.opens
-            subprocess.run(['xdotool', 'mousemove', '--window', window, '20', '20', 'click', '1'], check=True)
+            ipc('stipc/move_cursor', x=geometry['x'] + geometry['width']//2,
+                y=geometry['y'] + geometry['height']//2)
+            ipc('stipc/feed_button', mode='full', combo='BTN_LEFT')
             until(lambda: publisher.opens > before, 'Open method from real pointer click')
-            subprocess.run(['wmctrl', '-ic', hex(int(window))], check=True)
+            ipc('window-rules/close-view', id=view['id'])
             until(lambda: process.poll() is not None, 'last-window process exit')
             until(lambda: not Path(f'/proc/{reader}').exists(), 'data reader exit')
             result = dict(route=route, widget=kind, initial=first, normal=normal, edited=enlarged,
@@ -178,9 +210,9 @@ def main():
     args = parser.parse_args()
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
-    for tool in ('quickshell', 'xdotool', 'wmctrl', 'make', 'visudo', 'xwd'):
+    for tool in ('quickshell', 'grim', 'make', 'visudo'):
         assert shutil.which(tool), f'Missing required tool: {tool}'
-    assert os.environ.get('DISPLAY'), 'Requires an isolated X11 display with a window manager'
+    assert os.environ.get('WAYLAND_DISPLAY') and os.environ.get('WAYFIRE_SOCKET'), 'Requires isolated Wayfire with ipc, ipc-rules and stipc'
     publisher = Publisher()
     with tempfile.TemporaryDirectory(prefix='widget-journey-') as directory:
         scratch = Path(directory)
@@ -189,18 +221,29 @@ def main():
         installed = scratch / 'installed'
         subprocess.run(['make', 'install', f'DESTDIR={installed}'], cwd=source, check=True)
         packages = installed / 'usr/share/scottland/widgets'
-        independent = scratch / 'copies'
-        shutil.copytree(packages, independent)
-        # Separate copies must not need the installation or source to resolve resources.
+        # Preserve links so copying cannot conceal package dependencies.
+        archives = scratch / 'archives'
+        archives.mkdir()
+        for kind in ('weather', 'system-stats'):
+            with tarfile.open(archives / f'{kind}.tar', 'w') as archive:
+                archive.add(packages / f'gooarchy-{kind}', arcname='package', recursive=True)
         for route in ('source', 'installed', 'independent'):
             if route == 'independent':
                 shutil.rmtree(source)
                 shutil.rmtree(installed)
-                assert not any(p.is_symlink() for p in independent.rglob('*'))
             for kind in ('weather', 'system-stats'):
-                package = source / 'scottland/widgets' / kind if route == 'source' else (
-                    packages if route == 'installed' else independent) / f'gooarchy-{kind}'
+                if route == 'independent':
+                    # Only this package exists in its launch tree, with no peer sibling.
+                    package = scratch / 'standalone' / kind / 'package'
+                    package.parent.mkdir(parents=True)
+                    with tarfile.open(archives / f'{kind}.tar') as archive:
+                        archive.extractall(package.parent, filter='fully_trusted')
+                    assert not any(p.is_symlink() for p in package.rglob('*')), 'Standalone package retains links'
+                else:
+                    package = source / 'scottland/widgets' / kind if route == 'source' else packages / f'gooarchy-{kind}'
                 journey(package, kind, route, publisher, scratch / 'palette.json', args.output)
+                if route == 'independent':
+                    shutil.rmtree(package.parent)
 
 
 if __name__ == '__main__':

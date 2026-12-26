@@ -16,8 +16,8 @@ The runner creates a fresh home and session bus for each case, invokes the insta
 ## Widget windows
 
 The graphical widget journey is an additional acceptance run. It requires a disposable
-Linux guest with Quickshell, Python GObject/Gio bindings, an X11 display and window
-manager, xdotool, wmctrl, xwd, and the install dependencies above. Run it on a fresh private
+Linux guest with Quickshell, Python GObject/Gio bindings, a private Wayfire compositor with the
+`ipc`, `ipc-rules` and `stipc` plugins enabled, grim, and the install dependencies above. Run it on a fresh private
 session bus; do not run it on a daily desktop:
 
 ```sh
@@ -38,6 +38,10 @@ acceptance journey passed.
 
 Use `--root /path/to/exact-checkout` to run the same harness against a separate
 baseline or candidate checkout. Use a fresh output directory for each run. Each
-successful journey appends a record to `results.jsonl` and saves an XWD window
+successful journey appends a record to `results.jsonl` and saves an PNG window
 screenshot alongside its log (six records, logs and screenshots per full run).
-An Xvfb display with Openbox and software Qt Quick rendering is sufficient.
+The runner supplies `WAYLAND_DISPLAY` and `WAYFIRE_SOCKET`; the journey launches
+Qt with the Wayland platform. It uses manifest exec commands and package working
+directories. Independent packages are archived with links preserved, then launched
+one at a time with source, install and peer package directories absent. Retained
+links fail the standalone-package assertion rather than being silently dereferenced.
