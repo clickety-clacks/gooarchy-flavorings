@@ -60,6 +60,11 @@ validate-sudoers:
 	visudo -cf etc/sudoers.d/90-gooarchy-browser-policy
 
 .PHONY: test
+# Fleet contributor builds prepare each declared component before the native checks.
+ifneq ($(or $(ORG_E2E_RUNNER),$(shell command -v org-e2e)),)
+test: setup
+endif
+
 test:
 	python3 tests/flavorings-apply-test.py
 	python3 tests/theme-integrations-test.py
@@ -69,3 +74,7 @@ test:
 .PHONY: test-installed
 test-installed:
 	tests/e2e/run
+
+.PHONY: setup
+setup:
+	tools/setup-subproject

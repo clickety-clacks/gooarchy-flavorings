@@ -92,6 +92,16 @@ Scottland's widget root; it does not install into the running system.
 
 ## Creating a subproject
 
+On a fleet client, `make test`, the contributor check used by the PR and merge-group workflow,
+automatically runs `make setup` when `ORG_E2E_RUNNER` is set or `org-e2e` is
+on PATH. To prepare a checkout without running the checks, use `make setup`.
+
+To declare an independent component, commit its executable native journey at
+`components/<name>/tests/e2e/run`. Checkout setup finds these entries in
+the selected Git revision, creates a harness alongside each component, and
+stages its native command to run from the repository root. Component names
+may include nested directories. Other directories are left alone.
+
 Run `tools/setup-subproject` with no arguments during fleet checkout setup to
 prepare the package at the repository root. Its themes and Sunlight hooks share
 the installed-package journey. You can prepare this harness before reserving a VM.
