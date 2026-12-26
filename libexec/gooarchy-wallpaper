@@ -14,6 +14,8 @@ import time
 import uuid
 from pathlib import Path
 
+from wallpaper_control import owner_active, read_runtime_ack, runtime_paths, write_runtime_ack
+
 LOOKUP = Path(__file__).with_name("gooarchy-theme-lookup")
 REFRESH = Path(__file__).with_name("gooarchy-theme-refresh")
 INTEGRATIONS = Path(__file__).with_name("gooarchy-theme-integrations")
@@ -21,9 +23,6 @@ IMAGE_SUFFIXES = {".webp", ".png", ".jpg", ".jpeg"}
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
 CURRENT_THEME = CONFIG_HOME / "gooarchy" / "current-theme"
 PREFERENCES = CONFIG_HOME / "gooarchy" / "wallpapers.json"
-RUNTIME_LOCK = "gooarchy-wallpaper.lock"
-REFRESH_REQUEST = "gooarchy-wallpaper.request"
-REFRESH_ACK = "gooarchy-wallpaper.ack"
 HELP = (
     "Usage: gooarchy-wallpaper <current|list|set NAME|pick NAME|next>\n"
     "       gooarchy-wallpaper  (run the wallpaper owner)\n"
@@ -118,10 +117,7 @@ def atomic_write_preferences(value, path=None):
         finally:
             os.close(directory_fd)
     except BaseException:
-        try:
-            temporary.unlink()
-        except FileNotFoundError:
-            pass
+        temporary.unlink(missing_ok=True)
         raise
 
 
@@ -269,40 +265,9 @@ def current_theme_signature():
     return tuple(signature)
 
 
-def runtime_paths(create=False):
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if not runtime or not Path(runtime).is_dir() or not os.environ.get("WAYLAND_DISPLAY"):
-        return None
-    runtime_path = Path(runtime)
-    return (
-        runtime_path / RUNTIME_LOCK,
-        runtime_path / REFRESH_REQUEST,
-        runtime_path / REFRESH_ACK,
-    )
-
-
 def wallpaper_owner_active():
     paths = runtime_paths()
-    if paths is None:
-        return False
-    lock_path = paths[0]
-    try:
-        lock_fd = os.open(lock_path, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0))
-    except FileNotFoundError:
-        return False
-    try:
-        metadata = os.fstat(lock_fd)
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid():
-            raise RuntimeError(f"refusing unexpected wallpaper lock: {lock_path}")
-        try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        else:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
-            return False
-    finally:
-        os.close(lock_fd)
+    return paths is not None and owner_active(paths[0])
 
 
 def open_runtime_control():
@@ -335,53 +300,6 @@ def read_runtime_token(path):
         return ""
     with os.fdopen(fd, "r", encoding="utf-8") as stream:
         return stream.read(128).strip()
-
-
-def read_runtime_ack(path):
-    if path is None:
-        return {"token": "", "applied": None, "requested": None}
-    try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-    except FileNotFoundError:
-        return {"token": "", "applied": None, "requested": None}
-    with os.fdopen(fd, "r", encoding="utf-8") as stream:
-        content = stream.read(4096)
-    try:
-        result = json.loads(content)
-    except json.JSONDecodeError:
-        # Older owner processes wrote only the token. That cannot prove an image was applied.
-        return {"token": content.strip(), "applied": None, "requested": None}
-    if not isinstance(result, dict) or not isinstance(result.get("token"), str):
-        return {"token": "", "applied": None, "requested": None}
-    applied = result.get("applied")
-    if applied is not None and (not isinstance(applied, str) or not Path(applied).is_absolute()):
-        applied = None
-    requested = result.get("requested")
-    if requested is not None and (not isinstance(requested, str) or not Path(requested).is_absolute()):
-        requested = None
-    return {"token": result["token"], "applied": applied, "requested": requested}
-
-
-def write_runtime_ack(path, token, applied, requested=None):
-    if path is None:
-        return
-    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
-                 getattr(os, "O_NOFOLLOW", 0), 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump({"token": token, "applied": str(applied) if applied is not None else None,
-                       "requested": str(requested) if requested is not None else None},
-                      stream, separators=(",", ":"))
-            stream.write("\n")
-            stream.flush()
-        os.replace(temp, path)
-    except BaseException:
-        try:
-            temp.unlink()
-        except FileNotFoundError:
-            pass
-        raise
 
 
 def applied_wallpaper():
@@ -579,9 +497,11 @@ def dispatch(args, output=None, error=None, run=subprocess.run):
         return 2
     try:
         variant = variant_path(run=run)
-        files, selected, _, _ = wallpaper_state(variant)
         if args == ["current"]:
             return status_for_current(variant, output, error)
+        if len(args) == 2:
+            return set_wallpaper(variant, args[1], output, error, run=run)
+        files, selected, _, _ = wallpaper_state(variant)
         if args == ["list"]:
             if _omarchy_owns_appearance():
                 print("Omarchy owns appearance; these are Gooarchy's installed wallpaper choices.",
@@ -589,22 +509,20 @@ def dispatch(args, output=None, error=None, run=subprocess.run):
             for path in files:
                 print(path.name, file=output)
             return 0
-        if args == ["next"]:
-            if _omarchy_owns_appearance():
-                current, current_error = read_omarchy_background()
-                index = next((i for i, path in enumerate(files)
-                              if current is not None and path.absolute() == current), None)
-                if index is None:
-                    if current is None:
-                        print(f"Omarchy current wallpaper is unknown ({current_error}); "
-                              f"advancing from Gooarchy's saved/default choice {selected.name}.",
-                              file=error)
-                    index = next(i for i, path in enumerate(files) if path == selected)
-            else:
+        if _omarchy_owns_appearance():
+            current, current_error = read_omarchy_background()
+            index = next((i for i, path in enumerate(files)
+                          if current is not None and path.absolute() == current), None)
+            if index is None:
+                if current is None:
+                    print(f"Omarchy current wallpaper is unknown ({current_error}); "
+                          f"advancing from Gooarchy's saved/default choice {selected.name}.",
+                          file=error)
                 index = next(i for i, path in enumerate(files) if path == selected)
-            chosen = files[(index + 1) % len(files)]
-            return set_wallpaper(variant, chosen.name, output, error, run=run)
-        return set_wallpaper(variant, args[1], output, error, run=run)
+        else:
+            index = next(i for i, path in enumerate(files) if path == selected)
+        chosen = files[(index + 1) % len(files)]
+        return set_wallpaper(variant, chosen.name, output, error, run=run)
     except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as exception:
         print(f"Gooarchy wallpaper: {exception}", file=error)
         return 1

@@ -274,8 +274,9 @@ def load_module(name, path):
     return module
 
 
-lookup = load_module("theme_lookup", os.path.join(repo, "libexec", "gooarchy-theme-lookup"))
-refresh = load_module("theme_refresh", os.path.join(repo, "libexec", "gooarchy-theme-refresh"))
+sys.path.insert(0, os.path.join(repo, "libexec"))
+lookup = load_module("theme_lookup", os.path.join(repo, "libexec", "gooarchy_theme.py"))
+refresh = load_module("theme_refresh", os.path.join(repo, "libexec", "gooarchy_theme_refresh.py"))
 
 
 def completed(command, returncode=0, stdout="", stderr=""):
@@ -824,7 +825,7 @@ with tempfile.TemporaryDirectory() as temp:
     original_markers = apply_module.MARKERS
     original_steps = apply_module.STEPS
     original_omarchy = apply_module.OMARCHY
-    original_helper_path = apply_module.helper_path
+    original_refresh = apply_module.refresh_theme
     try:
         apply_module.OMARCHY = omarchy.is_dir()
         apply_module.CONFIG = root / "config"
@@ -833,11 +834,10 @@ with tempfile.TemporaryDirectory() as temp:
         apply_module.MARKERS = apply_module.STATE / "flavorings"
         apply_module.STEPS = []
 
-        def record_refresh_attempt(installed, name):
-            refresh_attempts.append((installed, name))
-            return root / "unused-refresh-helper"
+        def record_refresh_attempt():
+            refresh_attempts.append(True)
 
-        apply_module.helper_path = record_refresh_attempt
+        apply_module.refresh_theme = record_refresh_attempt
         result = apply_module.main()
     finally:
         apply_module.CONFIG = original_config
@@ -846,7 +846,7 @@ with tempfile.TemporaryDirectory() as temp:
         apply_module.MARKERS = original_markers
         apply_module.STEPS = original_steps
         apply_module.OMARCHY = original_omarchy
-        apply_module.helper_path = original_helper_path
+        apply_module.refresh_theme = original_refresh
     expect("integrated apply skips the refresh helper when OMARCHY is true",
            result == 0 and not refresh_attempts
            and (root / "state" / "gooarchy" / "flavorings.lock").is_file())

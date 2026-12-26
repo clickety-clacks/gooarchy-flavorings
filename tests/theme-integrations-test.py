@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from unittest.mock import patch
 
 
 repo = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(repo / "libexec"))
 _test_environment = tempfile.TemporaryDirectory(prefix="gooarchy-theme-integrations-test-")
 os.environ["XDG_CONFIG_HOME"] = str(Path(_test_environment.name) / "config")
 os.environ["OMARCHY_PATH"] = str(Path(_test_environment.name) / "omarchy-not-installed")
@@ -41,7 +43,6 @@ def configure(home):
     config = home / ".config"
     managed = home / "system" / "etc" / "chromium" / "policies" / "managed"
     integrations.CONFIG = config
-    integrations.LOOKUP = repo / "libexec" / "gooarchy-theme-lookup"
     integrations.POLICY_DIR = managed
     integrations.POLICY_FILE = managed / "gooarchy-theme.json"
     integrations.OMARCHY = False
@@ -79,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix="gooarchy-theme-command-") as temporary:
     integration.write_text("#!/bin/sh\nprintf '%s\\n' \"$1\" >>\"$HOME/integration.log\"\n")
     integration.chmod(0o755)
     env = {"HOME": str(home), "XDG_CONFIG_HOME": str(config), "PATH": f"{stubs}:/usr/bin:/bin",
-           "GSETTINGS_VALUE": "prefer-light"}
+           "GSETTINGS_VALUE": "prefer-light", "OMARCHY_PATH": str(root / "absent-omarchy")}
     script = app / "bin" / "gooarchy-theme"
     no_arg = subprocess.run([script], env=env, capture_output=True, text=True)
     expect("theme query leaves the mode and integrations untouched",
@@ -174,26 +175,14 @@ with tempfile.TemporaryDirectory(prefix="gooarchy-catalogue-integration-") as te
         (directory / "colors.toml").write_text(
             "".join(f'{key} = "{value}"\n' for key, value in values.items())
         )
-    lookup = root / "gooarchy-theme-lookup"
-    lookup.write_text(
-        "#!/usr/bin/env python3\n"
-        "import os, sys\n"
-        "from pathlib import Path\n"
-        "config = Path(os.environ['XDG_CONFIG_HOME'])\n"
-        "slug = (config / 'gooarchy' / 'theme').read_text().strip()\n"
-        "mode = sys.argv[1] if len(sys.argv) == 2 else os.environ['GOOARCHY_TEST_MODE']\n"
-        "print(Path(os.environ['GOOARCHY_TEST_THEMES']) / f'{slug}-{mode}')\n"
-    )
-    lookup.chmod(0o755)
-    integrations.LOOKUP = lookup
-    config.mkdir(exist_ok=True)
-    environment = {
-        "XDG_CONFIG_HOME": str(config),
-        "GOOARCHY_TEST_THEMES": str(themes),
-        "GOOARCHY_TEST_MODE": "dark",
-    }
+        (directory / "backgrounds").mkdir()
+        (directory / "backgrounds" / "first.webp").touch()
     colors_seen = []
-    with patch.dict(os.environ, environment), patch.object(
+    from gooarchy_theme import lookup_variant
+
+    with patch.object(integrations, "current_mode", return_value="dark"), patch.object(
+            integrations, "lookup_variant", side_effect=lambda mode: lookup_variant(mode, themes, selection)
+    ), patch.object(
             integrations, "update_chromium", side_effect=lambda color: colors_seen.append(color) or True):
         with patch.object(integrations.sys, "argv", [str(helper_path)]):
             current_mode_result = integrations.main()
