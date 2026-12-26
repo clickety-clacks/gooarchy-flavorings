@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix="gooarchy-theme-command-") as temporary:
     integration.write_text("#!/bin/sh\nprintf '%s\\n' \"$1\" >>\"$HOME/integration.log\"\n")
     integration.chmod(0o755)
     env = {"HOME": str(home), "XDG_CONFIG_HOME": str(config), "PATH": f"{stubs}:/usr/bin:/bin",
-           "GSETTINGS_VALUE": "prefer-light"}
+           "GSETTINGS_VALUE": "prefer-light", "OMARCHY_PATH": str(root / "absent-omarchy")}
     script = app / "bin" / "gooarchy-theme"
     no_arg = subprocess.run([script], env=env, capture_output=True, text=True)
     expect("theme query leaves the mode and integrations untouched",
