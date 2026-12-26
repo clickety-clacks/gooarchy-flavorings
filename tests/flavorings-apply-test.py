@@ -274,7 +274,8 @@ def load_module(name, path):
     return module
 
 
-lookup = load_module("theme_lookup", os.path.join(repo, "libexec", "gooarchy-theme-lookup"))
+sys.path.insert(0, os.path.join(repo, "libexec"))
+lookup = load_module("theme_lookup", os.path.join(repo, "libexec", "gooarchy_theme.py"))
 refresh = load_module("theme_refresh", os.path.join(repo, "libexec", "gooarchy-theme-refresh"))
 
 

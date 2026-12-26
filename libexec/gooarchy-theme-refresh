@@ -3,20 +3,19 @@
 import fcntl
 import json
 import os
-import stat
 import subprocess
 import sys
 import time
 import uuid
 from pathlib import Path
 
+from wallpaper_control import (application_confirmed, owner_active, read_runtime_ack,
+                               runtime_paths, write_runtime_message)
+
 LOOKUP = Path(__file__).with_name("gooarchy-theme-lookup")
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
 CURRENT_THEME = CONFIG_HOME / "gooarchy" / "current-theme"
 MODES = ("light", "dark")
-WALLPAPER_RUNTIME_LOCK = "gooarchy-wallpaper.lock"
-WALLPAPER_REFRESH_REQUEST = "gooarchy-wallpaper.request"
-WALLPAPER_REFRESH_ACK = "gooarchy-wallpaper.ack"
 
 
 def _sync_directory(path):
@@ -51,106 +50,26 @@ def _reapply_scottland_palette(run):
               file=sys.stderr)
 
 
-def _wallpaper_ack_token(content):
-    """Accept old token-only acknowledgements while new owners also report the applied image."""
-    try:
-        value = json.loads(content)
-    except (TypeError, json.JSONDecodeError):
-        return content.strip()
-    if isinstance(value, dict) and isinstance(value.get("token"), str):
-        return value["token"]
-    return ""
-
-
-def _wallpaper_ack_application_confirmed(content):
-    """Only an ack that names the requested image as applied confirms live success."""
-    try:
-        value = json.loads(content)
-    except (TypeError, json.JSONDecodeError):
-        return False
-    if not isinstance(value, dict):
-        return False
-    applied = value.get("applied")
-    requested = value.get("requested")
-    return (isinstance(applied, str) and Path(applied).is_absolute()
-            and isinstance(requested, str) and Path(requested).is_absolute()
-            and applied == requested)
-
-
 def _refresh_running_wallpaper():
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if not runtime or not Path(runtime).is_dir() or not os.environ.get("WAYLAND_DISPLAY"):
+    paths = runtime_paths()
+    if paths is None:
         return
-    runtime_path = Path(runtime)
-    lock_path = runtime_path / WALLPAPER_RUNTIME_LOCK
-    try:
-        lock_fd = os.open(lock_path, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0))
-    except FileNotFoundError:
+    lock_path, request_path, ack_path = paths
+    if not owner_active(lock_path):
         return
-    try:
-        metadata = os.fstat(lock_fd)
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid():
-            raise RuntimeError(f"refusing unexpected wallpaper lock: {lock_path}")
-        try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            helper_running = True
-        else:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
-            helper_running = False
-    finally:
-        os.close(lock_fd)
-    if not helper_running:
-        return
-
-    request_path = runtime_path / WALLPAPER_REFRESH_REQUEST
-    ack_path = runtime_path / WALLPAPER_REFRESH_ACK
     token = uuid.uuid4().hex
-    temp = request_path.with_name(f".{request_path.name}.{uuid.uuid4().hex}.tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    try:
-        with os.fdopen(fd, "w") as stream:
-            stream.write(token + "\n")
-            stream.flush()
-        os.replace(temp, request_path)
-    except BaseException:
-        try:
-            temp.unlink()
-        except FileNotFoundError:
-            pass
-        raise
-
+    write_runtime_message(request_path, token)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        try:
-            ack_fd = os.open(ack_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        except FileNotFoundError:
-            acknowledged = False
-        else:
-            with os.fdopen(ack_fd, "r") as stream:
-                content = stream.read(4096)
-                acknowledged = _wallpaper_ack_token(content) == token
-                application_confirmed = _wallpaper_ack_application_confirmed(content)
-        if acknowledged:
-            if application_confirmed:
+        ack = read_runtime_ack(ack_path)
+        if ack["token"] == token:
+            if application_confirmed(ack):
                 return
             print("running wallpaper processed the refresh but live application is unconfirmed",
                   file=sys.stderr)
             return
-        try:
-            active_fd = os.open(lock_path, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0))
-        except FileNotFoundError:
+        if not owner_active(lock_path):
             raise RuntimeError("running wallpaper exited before completing its refresh")
-        try:
-            try:
-                fcntl.flock(active_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                pass
-            else:
-                fcntl.flock(active_fd, fcntl.LOCK_UN)
-                raise RuntimeError("running wallpaper exited before completing its refresh")
-        finally:
-            os.close(active_fd)
         time.sleep(0.05)
     print("running wallpaper did not complete its refresh within five seconds; "
           "live application is unconfirmed", file=sys.stderr)
@@ -207,10 +126,7 @@ def refresh(current_theme=CURRENT_THEME, lookup=LOOKUP, run=subprocess.run):
                 _sync_directory(current)
                 _sync_directory(parent)
             finally:
-                try:
-                    temp.unlink()
-                except FileNotFoundError:
-                    pass
+                temp.unlink(missing_ok=True)
         try:
             _reapply_scottland_palette(run)
         except Exception as error:

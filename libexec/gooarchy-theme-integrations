@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Keep Strata's Gooarchy theme entry and Chromium's managed color in sync."""
+from contextlib import redirect_stderr
+from io import StringIO
 import json
 import os
 import re
@@ -11,11 +13,10 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
-from xml.etree import ElementTree
+from gooarchy_theme import current_mode, lookup_variant
 
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-LOOKUP = Path(__file__).with_name("gooarchy-theme-lookup")
 OMARCHY = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy").is_dir()
 STRATA_DEFAULT_THEME = "tokyo-night"
 STRATA_THEME_ID = "gooarchy-watercolor"
@@ -57,10 +58,7 @@ def atomic_write(path, text, mode=0o600):
         finally:
             os.close(directory_fd)
     except BaseException:
-        try:
-            os.unlink(temporary)
-        except FileNotFoundError:
-            pass
+        Path(temporary).unlink(missing_ok=True)
         raise
 
 
@@ -68,19 +66,21 @@ def palette(mode=None):
     """Read colors only from the variant resolved by gooarchy-theme-lookup."""
     if mode is not None and mode not in ("light", "dark"):
         raise ValueError("expected light or dark")
-    command = [str(LOOKUP)]
-    if mode is not None:
-        command.append(mode)
+    # Keep the catalogue read bounded, including selections on a stalled filesystem.
+    def timed_out(_signal, _frame):
+        raise RuntimeError("theme lookup timed out")
+
+    diagnostics = StringIO()
+    previous = signal.signal(signal.SIGALRM, timed_out)
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.SubprocessError) as error:
-        raise RuntimeError(f"theme lookup failed: {error}") from error
-    if result.returncode != 0:
-        detail = result.stderr.strip() or "lookup returned no variant"
-        raise RuntimeError(f"theme lookup failed: {detail}")
-    variant = Path(result.stdout.strip())
-    if not variant.is_absolute():
-        raise RuntimeError("theme lookup returned a non-absolute variant path")
+        signal.alarm(5)
+        with redirect_stderr(diagnostics):
+            variant = lookup_variant(mode or current_mode())
+    except (OSError, RuntimeError, ValueError) as error:
+        raise RuntimeError(f"theme lookup failed: {diagnostics.getvalue()}{error}") from error
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
     return tomllib.loads((variant / "colors.toml").read_text())
 
 
@@ -298,6 +298,8 @@ def font_inventory(run=None):
 
 
 def read_saved_font():
+    from xml.etree import ElementTree
+
     path = fontconfig_fragment_path()
     if path.is_symlink():
         raise RuntimeError(f"refusing symlinked Gooarchy font preference: {path}")
@@ -425,10 +427,7 @@ def _snapshot(path):
 def _restore(path, snapshot):
     path = Path(path)
     if snapshot is None:
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
+        path.unlink(missing_ok=True)
         return
     content, mode = snapshot
     atomic_write(path, content, mode=mode)

@@ -27,15 +27,11 @@ is listed in Scottland's override report through a fragment in
 """
 from contextlib import contextmanager
 import fcntl
-import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import sys
-import tempfile
-import tomllib
 from pathlib import Path
 
 HOME = Path.home()
@@ -43,7 +39,6 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "gooarchy"
 MARKERS = STATE / "flavorings"
 SHARE = Path("/usr/share/gooarchy-flavorings")
-THEME_LOOKUP = Path("/usr/lib/gooarchy-flavorings/gooarchy-theme-lookup")
 THEME_REFRESH = Path("/usr/lib/gooarchy-flavorings/gooarchy-theme-refresh")
 SESSION = "--session" in sys.argv
 OMARCHY = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy").is_dir()
@@ -77,6 +72,8 @@ def helper_path(installed, name):
 
 def write_file(path, text, new_mode=0o600):
     """Replace (or create) PATH with TEXT in one step, keeping an existing file's mode and owner."""
+    import tempfile
+
     path = Path(path)
     if path.is_symlink():
         raise Declined(f"{path} is a symlink (managed elsewhere?)")
@@ -98,10 +95,7 @@ def write_file(path, text, new_mode=0o600):
             os.chmod(tmp, new_mode)
         os.replace(tmp, path)
     except BaseException:
-        try:
-            os.unlink(tmp)
-        except FileNotFoundError:
-            pass
+        Path(tmp).unlink(missing_ok=True)
         raise
     dirfd = os.open(path.parent, os.O_RDONLY)
     try:
@@ -172,6 +166,8 @@ def color_scheme():
 
 def chromium():
     """Chromium draws no frame of its own: "Use system title bar and borders" is on."""
+    import json
+
     prefs = CONFIG / "chromium" / "Default" / "Preferences"
     if running("chromium"):
         say("Chromium is running; its title bar setting will be applied at a later login.")
@@ -218,6 +214,8 @@ def claude_code():
     if running("claude"):
         say("Claude Code is running; its bell setting will be applied at a later login.")
         return False
+    import json
+
     config = HOME / ".claude.json"
     text = read_text(config)
     data = json.loads(text or "{}") if text is not None else {}
@@ -239,6 +237,8 @@ def codex():
     if running("codex"):
         say("Codex is running; its bell setting will be applied at a later login.")
         return False
+    import tomllib
+
     config = HOME / ".codex" / "config.toml"
     wanted = {"notifications": "true", "notification_method": '"bel"'}
     text = read_text(config)
@@ -248,7 +248,8 @@ def codex():
         set_by_gooarchy("codex")
         say("Codex: rings the terminal bell when it needs you.")
         return True
-    tui = tomllib.loads(text).get("tui", {})
+    saved = tomllib.loads(text)
+    tui = saved.get("tui", {})
     method = tui.get("notification_method")
     if method is not None:
         if method != "bel":
@@ -260,7 +261,7 @@ def codex():
     header = re.search(r"^\[tui\][ \t]*\n", text, re.M)
     if header:
         text = text[:header.end()] + lines + text[header.end():]
-    elif "tui" in tomllib.loads(text):
+    elif "tui" in saved:
         report(f"left {config} alone (its tui settings aren't in a [tui] table); for the bell, set "
                "tui.notification_method = \"bel\".")
         return True
@@ -355,6 +356,9 @@ def default_apps(path):
 @contextmanager
 def xdg_config_dirs_without(excluded):
     """Mirror XDG config dirs' MIME lists, omitting one package list for an effective-default query."""
+    import shutil
+    import tempfile
+
     excluded = Path(excluded).resolve()
     with tempfile.TemporaryDirectory(prefix="gooarchy-mimeapps-") as scratch:
         mirrors = []
@@ -410,6 +414,9 @@ def mime_entries():
 
 
 def bell_entries():
+    import json
+    import tomllib
+
     entries = []
     try:
         claude = json.loads(read_text(HOME / ".claude.json") or "{}").get("preferredNotifChannel")
@@ -443,6 +450,8 @@ def user_sets(files, pattern):
 
 
 def title_entries():
+    import shutil
+
     entries = []
     if shutil.which("tmux"):
         tmux = [HOME / ".tmux.conf", CONFIG / "tmux" / "tmux.conf", HOME / ".config" / "tmux" / "tmux.conf"]

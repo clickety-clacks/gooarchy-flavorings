@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ElementTree
 from contextlib import redirect_stderr
@@ -16,6 +17,7 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "libexec"))
 TEMP = tempfile.TemporaryDirectory(prefix="gooarchy-look-wallpaper-font-test-")
 CONFIG = Path(TEMP.name) / "config"
 CONFIG.mkdir()
@@ -29,6 +31,9 @@ def load(name, path):
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
+
+
+import wallpaper_control as control
 
 
 wallpaper = load("gooarchy_wallpaper", ROOT / "libexec" / "gooarchy-wallpaper")
@@ -361,21 +366,21 @@ with tempfile.TemporaryDirectory(prefix="gooarchy-wallpaper-apply-report-") as t
            code != 0 and "Wallpaper was not saved" in "".join(errors))
 
 expect("refresh accepts the extended applied-image acknowledgement",
-       refresh._wallpaper_ack_token('{"token":"abc","applied":"/wall/a.webp"}') == "abc")
+       control.parse_ack('{"token":"abc","applied":"/wall/a.webp"}')["token"] == "abc")
 expect("refresh remains compatible with its former token-only acknowledgement",
-       refresh._wallpaper_ack_token("abc\n") == "abc")
+       control.parse_ack("abc\n")["token"] == "abc")
 expect("refresh confirms only an ack whose applied and requested images match",
-       refresh._wallpaper_ack_application_confirmed(
-           '{"token":"abc","applied":"/wall/a.webp","requested":"/wall/a.webp"}')
-       and not refresh._wallpaper_ack_application_confirmed(
-           '{"token":"abc","applied":null,"requested":"/wall/a.webp"}')
-       and not refresh._wallpaper_ack_application_confirmed(
-           '{"token":"abc","applied":"/wall/old.webp","requested":"/wall/new.webp"}')
-       and not refresh._wallpaper_ack_application_confirmed("abc\n"))
+       control.application_confirmed(control.parse_ack(
+           '{"token":"abc","applied":"/wall/a.webp","requested":"/wall/a.webp"}'))
+       and not control.application_confirmed(control.parse_ack(
+           '{"token":"abc","applied":null,"requested":"/wall/a.webp"}'))
+       and not control.application_confirmed(control.parse_ack(
+           '{"token":"abc","applied":"/wall/old.webp","requested":"/wall/new.webp"}'))
+       and not control.application_confirmed(control.parse_ack("abc\n")))
 
 with tempfile.TemporaryDirectory(prefix="gooarchy-refresh-unconfirmed-timeout-") as temporary:
     runtime = Path(temporary)
-    lock_path = runtime / refresh.WALLPAPER_RUNTIME_LOCK
+    lock_path = runtime / control.RUNTIME_LOCK
     held_lock = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
     fcntl.flock(held_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     errors = io.StringIO()
@@ -387,7 +392,7 @@ with tempfile.TemporaryDirectory(prefix="gooarchy-refresh-unconfirmed-timeout-")
             refresh._refresh_running_wallpaper()
         expect("an active owner's refresh timeout warns and continues without claiming application",
                "live application is unconfirmed" in errors.getvalue()
-               and (runtime / refresh.WALLPAPER_REFRESH_REQUEST).is_file())
+               and (runtime / control.REFRESH_REQUEST).is_file())
     finally:
         fcntl.flock(held_lock, fcntl.LOCK_UN)
         os.close(held_lock)

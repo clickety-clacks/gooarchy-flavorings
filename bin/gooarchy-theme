@@ -13,7 +13,8 @@ key="org.gnome.desktop.interface color-scheme"
 current() { case $(gsettings get $key) in *dark*) echo dark ;; *) echo light ;; esac; }
 sunlight() {
   solar="${XDG_CONFIG_HOME:-$HOME/.config}/scottland/solar.ini"
-  value=$(sed -n 's/^[[:space:]]*enabled[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p' "$solar" 2>/dev/null | head -1)
+  [ -e "$solar" ] || return 0
+  value=$(sed -n '/^[[:space:]]*enabled[[:space:]]*=/{s/^[^=]*=[[:space:]]*\([^[:space:]]*\).*/\1/p;q;}' "$solar" 2>/dev/null)
   case ${value:-true} in true | yes | 1 | on) return 0 ;; *) return 1 ;; esac
 }
 warn() {
@@ -21,6 +22,7 @@ warn() {
   return 0
 }
 integrations() {
+  [ -d "${OMARCHY_PATH:-/usr/share/omarchy}" ] && return 0
   local_helper="$(dirname -- "$0")/../libexec/gooarchy-theme-integrations"
   if [ -x "$local_helper" ]; then
     "$local_helper" "$1"
