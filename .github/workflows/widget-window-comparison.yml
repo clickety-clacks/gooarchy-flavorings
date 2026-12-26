@@ -15,8 +15,8 @@ jobs:
           persist-credentials: false
       - name: Extract the two revisions
         env:
-          BASELINE: 5369ced79958755aa44d81200e6de205397ff368
-          CANDIDATE: 2b829ea68c064b047910ab69789517346aa8dda9
+          BASELINE: 019fd27b256ebe2461d7d9091cb41b7cc5d4a27c
+          CANDIDATE: ca01239e2db346085f88fa2174671e1664350c9f
         run: |
           mkdir -p "$RUNNER_TEMP/widget-inputs" "$RUNNER_TEMP/widget-evidence"
           for pair in "baseline $BASELINE" "candidate $CANDIDATE"; do
