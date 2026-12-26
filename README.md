@@ -110,7 +110,7 @@ Use `tools/setup-subproject DIRECTORY` on a fleet submission client to create
 the component and stage its installed-package journey. Set `ORG_E2E_RUNNER`
 to the shared Python runner or install `org-e2e` on PATH. The default source
 is HEAD. Set `FLAVORINGS_REVISION` to stage another locally available revision.
-Repeated setup refreshes committed source and keeps your local journey edits.
+The VM driver comes from the committed checkout HEAD. The staged invocation records that driver revision alongside the selected product revision. Repeated setup refreshes committed source and keeps your local journey edits.
 
 For example, `tools/setup-subproject components/sunlight` stages the installed
 Flavorings and Sunlight suite. Before running the VM, repeat setup with the fleet’s read-only Arch cloud image filename in

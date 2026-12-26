@@ -24,9 +24,11 @@ case "${1:-installed}" in
   installed)
     if (($# > 1)); then echo 'Unexpected arguments for installed' >&2; exit 2; fi
     git -C "$root" cat-file -e "$rev:tests/e2e/run"
-    exec "${setup[@]}" -- bash -c "$(cat "$root/tools/installed-vm")" installed-vm \
+    wrapper_rev=$(git -C "$root" rev-parse HEAD)
+    driver=$(git -C "$root" show "$wrapper_rev:tools/installed-vm")
+    exec "${setup[@]}" -- bash -c "$driver" installed-vm \
       "${GOOARCHY_TEST_IMAGE-}" \
-      "${GOOARCHY_VM_IMAGE_SHA256-}"
+      "${GOOARCHY_VM_IMAGE_SHA256-}" "$wrapper_rev"
     ;;
   *) echo 'Supply installed, or -- followed by the new component’s native journey command.' >&2; exit 2 ;;
 esac
