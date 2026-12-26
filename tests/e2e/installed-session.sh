@@ -18,6 +18,28 @@ fi
 printf '[solar]\nenabled = %s\n' "$enabled" > "$solar"
 
 case "$1" in
+    refresh-failure-manual|refresh-failure-session)
+        current="$XDG_CONFIG_HOME/gooarchy/current-theme"
+        mkdir -p "$current"
+        echo 'keep' > "$current/user-file"
+        status=0
+        if [ "$1" = refresh-failure-manual ]; then
+            gooarchy-flavorings-apply 2>"$XDG_RUNTIME_DIR/errors" || status=$?
+            expect "$status" 1
+        else
+            "$autostart" 2>"$XDG_RUNTIME_DIR/errors" || status=$?
+            expect "$status" 0
+        fi
+        grep -Fq 'unexpected current-theme entry: user-file' "$XDG_RUNTIME_DIR/errors"
+        expect "$(cat "$current/user-file")" keep
+        expect "$(gsettings get org.gnome.desktop.interface color-scheme)" "'prefer-light'"
+        gooarchy-flavorings-apply --list | grep -Fx 'ghostty: not yet'
+        rm "$current/user-file"
+        "$autostart"
+        test -s "$XDG_CONFIG_HOME/ghostty/config"
+        echo "PASS installed defaults and recovery after $1"
+        exit 0
+        ;;
     apply-enabled|apply-disabled)
         gooarchy-flavorings-apply > "$XDG_RUNTIME_DIR/apply-message"
         expect "$(gsettings get org.gnome.desktop.interface color-scheme)" "'prefer-light'"

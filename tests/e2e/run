@@ -4,7 +4,7 @@ set -eu
 journey=$(dirname "$(realpath "$0")")/installed-session.sh
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-for session in gooarchy omarchy apply-enabled apply-disabled; do
+for session in gooarchy omarchy apply-enabled apply-disabled refresh-failure-manual refresh-failure-session; do
     home="$scratch/$session/home"
     runtime="$scratch/$session/run"
     omarchy_path="$scratch/$session/omarchy-install"
