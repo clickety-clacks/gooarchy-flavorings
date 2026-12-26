@@ -17,3 +17,9 @@ jobs:
         run: make test
       - name: Test widget packages
         run: python3 tests/widget-packages-test.py
+      - name: Install Flavorings and exercise session defaults
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dconf-cli dconf-gsettings-backend gsettings-desktop-schemas xdg-user-dirs
+          sudo make install
+          make test-installed

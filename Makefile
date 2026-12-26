@@ -65,3 +65,7 @@ test:
 	python3 tests/theme-integrations-test.py
 	python3 tests/look-wallpaper-font-test.py
 	python3 tests/agentd-attention-package-test.py
+
+.PHONY: test-installed
+test-installed:
+	tests/e2e/run
