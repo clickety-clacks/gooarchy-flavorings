@@ -22,7 +22,7 @@ PACKAGES = {
         "source": ROOT / "scottland/widgets/system-stats",
     },
 }
-PACKAGE_FILES = {"widget.toml", "shell.qml", "data.py"}
+PACKAGE_FILES = {"widget.toml", "shell.qml", "data.py", "WidgetWindow.qml"}
 
 
 class WidgetPackageTests(unittest.TestCase):
@@ -81,6 +81,11 @@ class WidgetPackageTests(unittest.TestCase):
             }
             expected.update(package["directory"] for package in PACKAGES.values())
             self.assertEqual(installed, expected)
+            for package in PACKAGES.values():
+                for filename in PACKAGE_FILES:
+                    resource = widget_root / package["directory"] / filename
+                    self.assertFalse(resource.is_symlink(), resource)
+                    self.assertEqual(resource.read_bytes(), (package["source"] / filename).read_bytes())
 
 
 if __name__ == "__main__":
