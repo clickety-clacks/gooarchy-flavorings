@@ -92,6 +92,10 @@ Scottland's widget root; it does not install into the running system.
 
 ## Creating a subproject
 
+Run `tools/setup-subproject` with no arguments during fleet checkout setup to
+prepare the package at the repository root. Its themes and Sunlight hooks share
+the installed-package journey. Supply the image settings below.
+
 Use `tools/setup-subproject DIRECTORY` on a fleet submission client to create
 the component and stage its installed-package journey. Set `ORG_E2E_RUNNER`
 to the shared Python runner or install `org-e2e` on PATH. The default source

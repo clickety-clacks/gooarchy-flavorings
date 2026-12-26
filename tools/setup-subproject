@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+if (($# == 0)); then
+  # The themes, session hook and Sunlight settings are one installed package.
+  set -- "$root" installed
+fi
 project=${1:?Usage: tools/setup-subproject DIRECTORY [installed|-- COMMAND ...]}
 shift
 runner=${ORG_E2E_RUNNER:-$(command -v org-e2e || :)}
