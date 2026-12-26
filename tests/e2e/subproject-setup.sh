@@ -10,9 +10,23 @@ cd -- "$destination"
 # A fresh contributor checkout prepares the package at its own root.
 git clone --quiet --no-checkout "$root" checkout
 git -C checkout checkout --quiet --detach "$(git -C "$root" rev-parse HEAD)"
-env -u FLAVORINGS_REVISION checkout/tools/setup-subproject
+env -u FLAVORINGS_REVISION -u GOOARCHY_TEST_IMAGE -u GOOARCHY_VM_IMAGE_SHA256 \
+    checkout/tools/setup-subproject
 test -x checkout/org-e2e/run
-test -s checkout/org-e2e/native-input.tar
+test -f checkout/org-e2e/journey.sh
+git -C checkout status --porcelain --untracked-files=all > checkout-status
+if [[ -s checkout-status ]]; then
+    cat checkout-status >&2
+    exit 1
+fi
+
+printf '\n# Local checkout journey edit.\n' >> checkout/org-e2e/journey.sh
+cp checkout/org-e2e/journey.sh checkout-journey.sh
+env -u FLAVORINGS_REVISION checkout/tools/setup-subproject
+cmp checkout-journey.sh checkout/org-e2e/journey.sh
+tar -xOf checkout/org-e2e/native-input.tar invoke > installed-invoke
+grep -Fq -- "${GOOARCHY_TEST_IMAGE:?Supply the test image filename}" installed-invoke
+grep -Fq -- "${GOOARCHY_VM_IMAGE_SHA256:?Supply the image checksum}" installed-invoke
 
 setup="$root/tools/setup-subproject"
 installed=components/desktop/org-e2e
