@@ -26,15 +26,12 @@ git -C checkout add -- "$entry"
 git -C checkout -c user.name=Fixture -c user.email=fixture@example.invalid \
     commit --quiet -m 'Declare a component journey'
 
+build_status=0
 env -u FLAVORINGS_REVISION -u GOOARCHY_TEST_IMAGE -u GOOARCHY_VM_IMAGE_SHA256 \
-    make -C checkout test
+    -u PYTHONDONTWRITEBYTECODE -u PYTHONPYCACHEPREFIX make -C checkout test || build_status=$?
 test -x checkout/org-e2e/run
 test -f checkout/org-e2e/journey.sh
 git -C checkout status --porcelain --untracked-files=all > checkout-status
-if [[ -s checkout-status ]]; then
-    cat checkout-status >&2
-    exit 1
-fi
 
 # Exercise the generated adapter with the same work-directory inputs as the guest.
 generated="checkout/$component/org-e2e"
@@ -84,3 +81,7 @@ test -x "$native/run"
 native=$(cd "$native" && pwd)
 (cd "$native" && ORG_E2E_WORK="$native" ORG_E2E_INPUTS="$native/inputs" ORG_E2E_PLATFORM=linux bash ./journey.sh)
 printf 'Installed journey staged from %s in %s/%s\n' "$revision" "$PWD" "$installed"
+
+cat checkout-status
+[[ ! -s checkout-status ]]
+exit "$build_status"
