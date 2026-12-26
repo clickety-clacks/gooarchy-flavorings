@@ -13,14 +13,20 @@ solar="$XDG_CONFIG_HOME/scottland/solar.ini"
 mkdir -p "$(dirname "$solar")"
 printf '[solar]\nenabled = true\n' > "$solar"
 
-"$autostart"
-if [ -d /usr/share/omarchy ]; then
+if [ "$1" = omarchy ]; then
+    gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+    mkdir -p "$XDG_CONFIG_HOME/ghostty"
+    printf 'theme = Dracula\n' > "$XDG_CONFIG_HOME/ghostty/config"
+    cp "$XDG_CONFIG_HOME/ghostty/config" "$XDG_RUNTIME_DIR/original-ghostty"
+    "$autostart"
     gooarchy-flavorings-apply --list | grep -Fx "color-scheme: Omarchy's own"
     test ! -e "$XDG_CONFIG_HOME/gooarchy/current-theme"
     stored_mode=$(dconf read /org/gnome/desktop/interface/color-scheme)
-    expect "$stored_mode" ""
+    expect "$stored_mode" "'prefer-dark'"
+    cmp "$XDG_RUNTIME_DIR/original-ghostty" "$XDG_CONFIG_HOME/ghostty/config"
     echo 'PASS installed session preserves Omarchy appearance'
 else
+    "$autostart"
     expect "$(gsettings get org.gnome.desktop.interface color-scheme)" "'prefer-light'"
     for mode in light dark; do
         test -s "$XDG_CONFIG_HOME/gooarchy/current-theme/$mode/ghostty"
