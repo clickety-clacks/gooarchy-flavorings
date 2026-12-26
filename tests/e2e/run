@@ -1,0 +1,18 @@
+#!/bin/sh
+# Run after make install in a disposable Linux guest.
+set -eu
+journey=$(dirname "$(realpath "$0")")/installed-session.sh
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+for session in gooarchy omarchy apply-enabled apply-disabled; do
+    home="$scratch/$session/home"
+    runtime="$scratch/$session/run"
+    omarchy_path="$scratch/$session/omarchy-install"
+    mkdir -p -m 700 "$home" "$runtime"
+    if [ "$session" = omarchy ]; then
+        mkdir "$omarchy_path"
+    fi
+    env -i PATH=/usr/bin:/bin HOME="$home" LC_ALL=C OMARCHY_PATH="$omarchy_path" \
+        XDG_CONFIG_HOME="$home/.config" XDG_RUNTIME_DIR="$runtime" \
+        dbus-run-session -- sh "$journey" "$session"
+done
