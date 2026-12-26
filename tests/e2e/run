@@ -1,0 +1,10 @@
+#!/bin/sh
+# Run after make install in a disposable Linux guest.
+set -eu
+journey=$(dirname "$(realpath "$0")")/installed-session.sh
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mkdir -m 700 "$scratch/home" "$scratch/run"
+env -i PATH=/usr/bin:/bin HOME="$scratch/home" LC_ALL=C \
+    XDG_CONFIG_HOME="$scratch/home/.config" XDG_RUNTIME_DIR="$scratch/run" \
+    dbus-run-session -- sh "$journey"

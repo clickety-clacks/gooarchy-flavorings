@@ -1,0 +1,12 @@
+# Installed Flavorings journey
+
+In a disposable Linux guest, install the checkout with the ordinary package entry point and run the journey as the guest's unprivileged user.
+
+```sh
+sudo make install
+tests/e2e/run
+```
+
+The guest needs Make, Python 3.11 or later, visudo, D-Bus, GNOME desktop schemas, GSettings with the dconf backend, the dconf CLI, procps and xdg-user-dirs. The install writes system package files and the theme integration may update the guest's Chromium policy. Discard the guest after the run.
+
+The runner creates a fresh home and session bus, invokes the installed Scottland autostart hook and reads the resulting desktop settings. On Gooarchy it checks both installed theme variants, a manual change across a second startup and the CLI response to enabling and disabling Sunlight. On an Omarchy guest it checks that login leaves the user's appearance alone. Scottland's scheduler and graphical session tests run in their respective suites.
