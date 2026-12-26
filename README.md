@@ -92,38 +92,34 @@ Scottland's widget root; it does not install into the running system.
 
 ## Creating a subproject
 
-On a fleet client, `make test`, the contributor check used by the PR and merge-group workflow,
-automatically runs `make setup` when `ORG_E2E_RUNNER` is set or `org-e2e` is
-on PATH. To prepare a checkout without running the checks, use `make setup`.
+Commit the component’s executable journey at `components/<name>/tests/e2e/run`.
+For example, an editor component can commit `components/editor/tests/e2e/run`.
+That file declares the component in a fresh checkout. The native command runs
+from the root of the staged revision and can call the component’s existing suite.
 
-To declare an independent component, commit its executable native journey at
-`components/<name>/tests/e2e/run`. Checkout setup finds these entries in
-the selected Git revision, creates a harness alongside each component, and
-stages its native command to run from the repository root. Component names
-may include nested directories. Other directories are left alone.
+On a fleet client, set `ORG_E2E_RUNNER` to the shared Python runner or put
+`org-e2e` on PATH. The normal `make test` now prepares the package root and
+each declared component before running its product checks. Use `make setup`
+to prepare the same harnesses without running the checks. The existing
+hosted fast-check continues to install and exercise the package on its VM.
 
-Run `tools/setup-subproject` with no arguments during fleet checkout setup to
-prepare the package at the repository root. Its themes and Sunlight hooks share
-the installed-package journey. You can prepare this harness before reserving a VM.
+### Running the installed-package journey
 
-Use `tools/setup-subproject DIRECTORY` on a fleet submission client to create
-the component and stage its installed-package journey. Set `ORG_E2E_RUNNER`
-to the shared Python runner or install `org-e2e` on PATH. The default source
-is HEAD. Set `FLAVORINGS_REVISION` to stage another locally available revision.
-The VM driver comes from the committed checkout HEAD. The staged invocation records that driver revision alongside the selected product revision. Repeated setup refreshes committed source and keeps your local journey edits.
+Flavorings and its Sunlight hooks share the installed-package journey at the
+repository root. Initial setup can run before reserving a VM. Before execution,
+set `GOOARCHY_TEST_IMAGE` to the fleet’s read-only Arch image filename and
+`GOOARCHY_VM_IMAGE_SHA256` to its checksum, then repeat `make setup`.
+From the repository root, run
+`sh org-e2e/run linux-vm --memory-mib 4608 --cpus 2`. The VM boots a fresh
+overlay, installs the package and desktop dependencies, and runs
+`make test-installed` as an unprivileged guest user. Its allocation retains
+the serial log.
 
-For example, `tools/setup-subproject components/sunlight` stages the installed
-Flavorings and Sunlight suite. Before running the VM, repeat setup with the fleet’s read-only Arch cloud image filename in
-`GOOARCHY_TEST_IMAGE` and its checksum in `GOOARCHY_VM_IMAGE_SHA256`.
-From the new directory run `sh org-e2e/run linux-vm --memory-mib 4608 --cpus 2`.
-The VM boots a fresh overlay, installs the package and desktop dependencies,
-then runs `make test-installed` as an unprivileged guest user. The allocation
-retains the serial log under its results directory.
+The source revision defaults to HEAD. Set `FLAVORINGS_REVISION` to stage
+another locally available commit. The VM driver comes from the committed
+checkout HEAD. The staged invocation records both revisions. Rerunning setup
+refreshes the staged source, command and fixture values, and preserves custom
+journey scripts, launchers and extra input files.
 
-For a component with its own native journey, commit that journey and supply
-its command, for example `tools/setup-subproject components/editor -- tests/editor/run`.
-The command runs from the root of the staged revision.
-
-Setup captures the current fixture settings in the managed source and command
-bundle. After selecting or changing fixtures, rerun the same setup command.
-The refresh preserves custom journey scripts, launchers and extra input files.
+For a one-off run in a scratch directory, use
+`tools/setup-subproject DIRECTORY -- COMMAND [ARG ...]`.
