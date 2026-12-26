@@ -7,6 +7,13 @@ destination=${1:?Usage: subproject-setup.sh NEW_DIRECTORY}
 mkdir -- "$destination"
 cd -- "$destination"
 
+# A fresh contributor checkout prepares the package at its own root.
+git clone --quiet --no-checkout "$root" checkout
+git -C checkout checkout --quiet --detach "$(git -C "$root" rev-parse HEAD)"
+env -u FLAVORINGS_REVISION checkout/tools/setup-subproject
+test -x checkout/org-e2e/run
+test -s checkout/org-e2e/native-input.tar
+
 setup="$root/tools/setup-subproject"
 installed=components/desktop/org-e2e
 revision=$(git -C "$root" rev-parse "${FLAVORINGS_REVISION:-HEAD}^{commit}")
