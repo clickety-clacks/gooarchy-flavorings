@@ -89,3 +89,20 @@ Scottland's widget root; it does not install into the running system.
 
 ## Choices so far
 - File browser: [Strata](https://github.com/lgse/strata) (Mike, 2026-10-04), installed and set as the file manager.
+
+## Creating a subproject
+
+Use `tools/setup-subproject DIRECTORY` on a fleet submission client to create
+the component and stage its installed-package journey. Set `ORG_E2E_RUNNER`
+to the shared Python runner or install `org-e2e` on PATH. The default source
+is HEAD. Set `FLAVORINGS_REVISION` to stage another locally available revision.
+Repeated setup refreshes committed source and keeps your local journey edits.
+
+For example, `tools/setup-subproject components/sunlight` stages the installed
+Flavorings and Sunlight suite. Run `sh org-e2e/run linux` from the new directory.
+The disposable Linux guest installs the desktop settings dependencies and the
+package, then exercises its session hook and theme commands as a normal user.
+
+For a component with its own native journey, commit that journey and supply
+its command, for example `tools/setup-subproject components/editor -- tests/editor/run`.
+The command runs from the root of the staged revision.

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+project=${1:?Usage: tools/setup-subproject DIRECTORY [installed|-- COMMAND ...]}
+shift
+runner=${ORG_E2E_RUNNER:-$(command -v org-e2e || :)}
+: "${runner:?Set ORG_E2E_RUNNER or install org-e2e on PATH}"
+rev=$(git -C "$root" rev-parse --verify --end-of-options "${FLAVORINGS_REVISION:-HEAD}^{commit}")
+setup=(python3 "$runner" setup "$project" --repo "$root" --rev "$rev")
+case "${1:-installed}" in
+  --) shift; exec "${setup[@]}" -- "$@" ;;
+  installed)
+    if (($# > 1)); then echo 'Unexpected arguments for installed' >&2; exit 2; fi
+    git -C "$root" cat-file -e "$rev:tests/e2e/run"
+    exec "${setup[@]}" -- bash -c '
+      set -eu
+      sudo apt-get update
+      sudo apt-get install -y dconf-cli dconf-gsettings-backend gsettings-desktop-schemas xdg-user-dirs
+      sudo make install
+      exec make test-installed'
+    ;;
+  *) echo 'Supply installed, or -- followed by the new component’s native journey command.' >&2; exit 2 ;;
+esac
