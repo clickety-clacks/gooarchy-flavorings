@@ -45,3 +45,11 @@ Qt with the Wayland platform. It uses manifest exec commands and package working
 directories. Independent packages are archived with links preserved, then launched
 one at a time with source, install and peer package directories absent. Retained
 links fail the standalone-package assertion rather than being silently dereferenced.
+
+Before each launch the journey checks WG9 Get through `busctl`, independently
+observes a real PropertiesChanged signal, and runs the unmodified packaged reader
+against that publisher. It retains `*-get.log`, `*-bus.json`, `*-reader.stdout` and
+`*-reader.stderr`, including on a failed reader update. Publisher registration uses
+the same current/legacy GLib selection as Scottland. These checks do not replace
+the rendered-text update assertions. Wayfire float geometry is rounded outward
+for grim crops and to integer center coordinates for native pointer input.

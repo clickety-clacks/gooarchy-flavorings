@@ -2,6 +2,7 @@
 """Real Quickshell journey; run under dbus-run-session in a disposable Wayfire guest."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import shlex
@@ -86,14 +87,32 @@ class Publisher:
     def __init__(self):
         self.data = '{}'
         self.opens = 0
+        self.events = []
         self.connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         reply = self.connection.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus',
             'org.freedesktop.DBus', 'RequestName', GLib.Variant('(su)', ('org.scottland.Widgets', 4)),
             None, Gio.DBusCallFlags.NONE, 3000, None)
         assert reply.unpack()[0] == 1, 'Use a fresh private session bus'
         info = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
-        self.registration = self.connection.register_object('/org/scottland/widget/test', info,
-            self.method, lambda *_: GLib.Variant('s', self.data), None)
+        # Match Scottland's WG9 publisher on both current and older GLib.
+        register = getattr(self.connection, 'register_object_with_closures2',
+                           self.connection.register_object)
+        self.events.append(dict(event='Registration', closures2=hasattr(
+            self.connection, 'register_object_with_closures2')))
+        self.registration = register('/org/scottland/widget/test', info,
+            self.method, self.get, None)
+        self.connection.signal_subscribe('org.scottland.Widgets', PROPERTIES,
+            'PropertiesChanged', '/org/scottland/widget/test', None,
+            Gio.DBusSignalFlags.NONE, self.changed)
+
+    def get(self, *args):
+        self.events.append(dict(event='Get', arguments=len(args), data=self.data))
+        return GLib.Variant('s', self.data)
+
+    def changed(self, *args):
+        # Record callback arity without assuming an optional user_data argument.
+        self.events.append(dict(event='PropertiesChanged', arguments=len(args),
+                                parameters=args[5].unpack()))
 
     def method(self, connection, sender, path, interface, name, parameters, invocation):
         assert name == 'Open'
@@ -102,20 +121,61 @@ class Publisher:
 
     def publish(self, value):
         self.data = value if isinstance(value, str) else json.dumps(value)
+        self.events.append(dict(event='Publish', data=self.data))
         self.connection.emit_signal(None, '/org/scottland/widget/test', PROPERTIES,
             'PropertiesChanged', GLib.Variant('(sa{sv}as)',
                 (INTERFACE, {'Data': GLib.Variant('s', self.data)}, [])))
 
 
+def reader_probe(package, publisher, environment, output, label):
+    """Separate real bus delivery from reader parsing, retaining both failure layers."""
+    publisher.publish({})
+    get_log = output / f'{label}-get.log'
+    with get_log.open('w') as stream:
+        probe = subprocess.Popen(['busctl', '--user', 'get-property', 'org.scottland.Widgets',
+            '/org/scottland/widget/test', INTERFACE, 'Data'], stdout=stream, stderr=stream)
+        try:
+            until(lambda: probe.poll() is not None, 'independent WG9 Get')
+            assert probe.returncode == 0 and '{}' in get_log.read_text(), get_log.read_text()
+        finally:
+            (output / f'{label}-bus.json').write_text(json.dumps(publisher.events, indent=2))
+            if probe.poll() is None:
+                probe.kill()
+                probe.wait()
+    stdout_path = output / f'{label}-reader.stdout'
+    stderr_path = output / f'{label}-reader.stderr'
+    with stdout_path.open('w') as stdout, stderr_path.open('w') as stderr:
+        reader = subprocess.Popen(['python3', str(package / 'data.py')], cwd=package,
+            env=environment, stdout=stdout, stderr=stderr)
+        try:
+            def readings():
+                assert reader.poll() is None, stderr_path.read_text()
+                return [json.loads(line) for line in stdout_path.read_text().splitlines()]
+            until(lambda: {} in readings(), 'packaged reader initial Get')
+            expected = {'status': 'no-location'}
+            publisher.publish(expected)
+            until(lambda: any(e['event'] == 'PropertiesChanged' and
+                e['parameters'][1].get('Data') == json.dumps(expected)
+                for e in publisher.events), 'independent WG9 PropertiesChanged')
+            until(lambda: expected in readings(),
+                f'unchanged packaged reader signal update; inspect {stderr_path.name}')
+        finally:
+            reader.terminate()
+            reader.wait(timeout=5)
+            (output / f'{label}-bus.json').write_text(json.dumps(publisher.events, indent=2))
+            publisher.publish({})
+
+
 def journey(package, kind, route, publisher, palette, output):
     shell = package / 'shell.qml'
     original = shell.read_text()
-    shell.write_text(original[:original.rfind('}')] + PROBE + '\n}\n')
     publisher.publish({})
     palette.write_text('{}')
     log_path = output / f'{route}-{kind}.log'
     environment = dict(os.environ, SCOTTLAND_WIDGET_ID='test', SCOTTLAND_PALETTE=str(palette),
                        QT_QPA_PLATFORM='wayland')
+    reader_probe(package, publisher, environment, output, f'{route}-{kind}')
+    shell.write_text(original[:original.rfind('}')] + PROBE + '\n}\n')
     started = time.monotonic()
     with log_path.open('w') as log:
         manifest = tomllib.loads((package / 'widget.toml').read_text())
@@ -174,12 +234,15 @@ def journey(package, kind, route, publisher, palette, output):
                 if v.get('pid') == process.pid and v.get('mapped') and
                 v.get('title', '').startswith('Scottland widget:')), None), 'native Wayland view')
             geometry = view['geometry']
+            crop_x, crop_y = math.floor(geometry['x']), math.floor(geometry['y'])
+            crop_width = math.ceil(geometry['x'] + geometry['width']) - crop_x
+            crop_height = math.ceil(geometry['y'] + geometry['height']) - crop_y
             (output / f'{route}-{kind}-view.json').write_text(json.dumps(view))
-            subprocess.run(['grim', '-g', f"{geometry['x']},{geometry['y']} {geometry['width']}x{geometry['height']}",
+            subprocess.run(['grim', '-g', f"{crop_x},{crop_y} {crop_width}x{crop_height}",
                 str(output / f'{route}-{kind}.png')], check=True)
             before = publisher.opens
-            ipc('stipc/move_cursor', x=geometry['x'] + geometry['width']//2,
-                y=geometry['y'] + geometry['height']//2)
+            ipc('stipc/move_cursor', x=round(geometry['x'] + geometry['width']/2),
+                y=round(geometry['y'] + geometry['height']/2))
             ipc('stipc/feed_button', mode='full', combo='BTN_LEFT')
             until(lambda: publisher.opens > before, 'Open method from real pointer click')
             ipc('window-rules/close-view', id=view['id'])
@@ -210,7 +273,7 @@ def main():
     args = parser.parse_args()
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
-    for tool in ('quickshell', 'grim', 'make', 'visudo'):
+    for tool in ('quickshell', 'grim', 'make', 'visudo', 'busctl'):
         assert shutil.which(tool), f'Missing required tool: {tool}'
     assert os.environ.get('WAYLAND_DISPLAY') and os.environ.get('WAYFIRE_SOCKET'), 'Requires isolated Wayfire with ipc, ipc-rules and stipc'
     publisher = Publisher()
