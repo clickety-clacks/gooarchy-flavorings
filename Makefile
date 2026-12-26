@@ -32,6 +32,7 @@ install: validate-sudoers
 	install -Dm644 LICENSES/omarchy-browser-policy-MIT.txt "$(DESTDIR)/usr/share/licenses/gooarchy-flavorings/omarchy-browser-policy-MIT.txt"
 	install -Dm644 libexec/gooarchy_theme.py "$(DESTDIR)/usr/lib/gooarchy-flavorings/gooarchy_theme.py"
 	install -Dm755 libexec/gooarchy-theme-lookup "$(DESTDIR)/usr/lib/gooarchy-flavorings/gooarchy-theme-lookup"
+	install -Dm644 libexec/gooarchy_theme_refresh.py "$(DESTDIR)/usr/lib/gooarchy-flavorings/gooarchy_theme_refresh.py"
 	install -Dm755 libexec/gooarchy-theme-refresh "$(DESTDIR)/usr/lib/gooarchy-flavorings/gooarchy-theme-refresh"
 	install -Dm755 bin/gooarchy-theme "$(DESTDIR)/usr/bin/gooarchy-theme"
 	install -Dm755 bin/gooarchy-flavorings-apply "$(DESTDIR)/usr/bin/gooarchy-flavorings-apply"

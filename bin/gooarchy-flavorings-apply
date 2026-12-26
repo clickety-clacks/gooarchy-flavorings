@@ -25,7 +25,8 @@ On Omarchy, the look is Omarchy's: the color scheme, Chromium and Ghostty defaul
 is listed in Scottland's override report through a fragment in
 ~/.config/scottland/override-report.d/, rewritten only when its contents change.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
+from io import StringIO
 import fcntl
 import os
 import re
@@ -39,7 +40,6 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "gooarchy"
 MARKERS = STATE / "flavorings"
 SHARE = Path("/usr/share/gooarchy-flavorings")
-THEME_REFRESH = Path("/usr/lib/gooarchy-flavorings/gooarchy-theme-refresh")
 SESSION = "--session" in sys.argv
 OMARCHY = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy").is_dir()
 REPORT = CONFIG / "scottland" / "override-report.d" / "gooarchy-flavorings.txt"
@@ -64,10 +64,19 @@ def report(message):
         f.write(line + "\n")
 
 
-def helper_path(installed, name):
-    """Let the repository test run its source helpers without an install root."""
-    source = Path(__file__).resolve().parent.parent / "libexec" / name
-    return source if source.is_file() else installed
+def refresh_theme():
+    # The same package-private module serves the session and the standalone refresh command.
+    source = Path(__file__).resolve().parents[1] / "libexec"
+    lib = source if (source / "gooarchy_theme_refresh.py").is_file() else Path("/usr/lib/gooarchy-flavorings")
+    sys.path.insert(0, str(lib))
+    try:
+        from gooarchy_theme_refresh import main as refresh
+    finally:
+        sys.path.pop(0)
+    with redirect_stderr(StringIO()) as diagnostics:
+        status = refresh([])
+    if status:
+        raise RuntimeError(diagnostics.getvalue().strip() or "theme refresh failed")
 
 
 def write_file(path, text, new_mode=0o600):
@@ -528,14 +537,9 @@ def main():
         failed = False
         if not OMARCHY:
             try:
-                refresh_path = helper_path(THEME_REFRESH, "gooarchy-theme-refresh")
-                refresh = subprocess.run([str(refresh_path)], capture_output=True, text=True)
-                if refresh.returncode != 0:
-                    detail = refresh.stderr.strip() or "theme refresh failed"
-                    print(f"Gooarchy: {detail}", file=sys.stderr)
-                    failed = True
-            except OSError as error:
-                print(f"Gooarchy: could not run theme refresh: {error}", file=sys.stderr)
+                refresh_theme()
+            except Exception as error:  # defaults still run if the optional refresh fails
+                print(f"Gooarchy: {error}", file=sys.stderr)
                 failed = True
         for name, step in STEPS:
             if (MARKERS / name).exists() or (OMARCHY and name in GOOARCHY_ONLY):

@@ -38,7 +38,7 @@ import wallpaper_control as control
 
 wallpaper = load("gooarchy_wallpaper", ROOT / "libexec" / "gooarchy-wallpaper")
 integrations = load("gooarchy_theme_integrations", ROOT / "libexec" / "gooarchy-theme-integrations")
-refresh = load("gooarchy_theme_refresh", ROOT / "libexec" / "gooarchy-theme-refresh")
+refresh = load("gooarchy_theme_refresh", ROOT / "libexec" / "gooarchy_theme_refresh.py")
 failures = 0
 
 
