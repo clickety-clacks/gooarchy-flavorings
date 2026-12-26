@@ -52,7 +52,7 @@ def main():
         except (GLib.Error, AttributeError):
             emit({})
 
-    def on_properties_changed(_connection, _sender, _path, _interface, _signal, parameters, _data):
+    def on_properties_changed(_connection, _sender, _path, _interface, _signal, parameters):
         try:
             changed_interface, changed, invalidated = parameters.unpack()
         except (TypeError, ValueError):
