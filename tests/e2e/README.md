@@ -17,7 +17,7 @@ The runner creates a fresh home and session bus for each case, invokes the insta
 
 The graphical widget journey is an additional acceptance run. It requires a disposable
 Linux guest with Quickshell, Python GObject/Gio bindings, an X11 display and window
-manager, xdotool, wmctrl, and the install dependencies above. Run it on a fresh private
+manager, xdotool, wmctrl, xwd, and the install dependencies above. Run it on a fresh private
 session bus; do not run it on a daily desktop:
 
 ```sh
@@ -35,3 +35,9 @@ and process RSS for paired baseline/candidate evidence. These instrumented timin
 functional-run observations, not a substitute for uninstrumented performance analysis.
 Missing graphical dependencies fail the run; hosted fast checks do not imply that this
 acceptance journey passed.
+
+Use `--root /path/to/exact-checkout` to run the same harness against a separate
+baseline or candidate checkout. Use a fresh output directory for each run. Each
+successful journey appends a record to `results.jsonl` and saves an XWD window
+screenshot alongside its log (six records, logs and screenshots per full run).
+An Xvfb display with Openbox and software Qt Quick rendering is sufficient.

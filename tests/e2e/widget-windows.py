@@ -145,9 +145,8 @@ def journey(package, kind, route, publisher, palette, output):
             windows = until(lambda: subprocess.run(['xdotool', 'search', '--pid', str(process.pid), '--name',
                 'Scottland widget:'], capture_output=True, text=True).stdout.split(), 'native window')
             window = windows[-1]
-            if shutil.which('xwd'):
-                subprocess.run(['xwd', '-silent', '-id', window, '-out',
-                    str(output / f'{route}-{kind}.xwd')], check=True)
+            subprocess.run(['xwd', '-silent', '-id', window, '-out',
+                str(output / f'{route}-{kind}.xwd')], check=True)
             before = publisher.opens
             subprocess.run(['xdotool', 'mousemove', '--window', window, '20', '20', 'click', '1'], check=True)
             until(lambda: publisher.opens > before, 'Open method from real pointer click')
@@ -158,6 +157,8 @@ def journey(package, kind, route, publisher, palette, output):
                           startup_seconds=startup, rss=rss, opens=publisher.opens-before,
                           reader_exited=True, exit_code=process.returncode)
             assert process.returncode == 0, result
+            with (output / 'results.jsonl').open('a') as receipt:
+                receipt.write(json.dumps(result) + '\n')
             print(json.dumps(result), flush=True)
         finally:
             if process.poll() is None:
@@ -172,17 +173,19 @@ def journey(package, kind, route, publisher, palette, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=ROOT, help='Exact checkout to exercise (allows paired revisions)')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
-    for tool in ('quickshell', 'xdotool', 'wmctrl', 'make', 'visudo'):
+    for tool in ('quickshell', 'xdotool', 'wmctrl', 'make', 'visudo', 'xwd'):
         assert shutil.which(tool), f'Missing required tool: {tool}'
     assert os.environ.get('DISPLAY'), 'Requires an isolated X11 display with a window manager'
     publisher = Publisher()
     with tempfile.TemporaryDirectory(prefix='widget-journey-') as directory:
         scratch = Path(directory)
         source = scratch / 'source'
-        shutil.copytree(ROOT, source, symlinks=True, ignore=shutil.ignore_patterns('.git'))
+        shutil.copytree(args.root.resolve(), source, symlinks=True, ignore=shutil.ignore_patterns('.git'))
         installed = scratch / 'installed'
         subprocess.run(['make', 'install', f'DESTDIR={installed}'], cwd=source, check=True)
         packages = installed / 'usr/share/scottland/widgets'
