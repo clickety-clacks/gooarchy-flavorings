@@ -54,6 +54,19 @@ def live_binding(machine):
 
 def run(machine, out, restart_session=None):
     observations = {}
+    try:
+        check(machine, observations, restart_session)
+        observations["status"] = "pass"
+        return observations
+    except Exception as err:
+        observations.update(status="fail", error=str(err))
+        raise
+    finally:
+        # Written on failure too, with whatever was observed before it.
+        (out / "Flavorings-transparency.json").write_text(json.dumps(observations, indent=2) + "\n")
+
+
+def check(machine, observations, restart_session):
     # The binding comes from the package's Scottland config hook. A session that started before
     # the package was installed picks it up when its config watcher rebuilds; otherwise the next
     # login does. Record which one supplied it.
@@ -83,7 +96,7 @@ def run(machine, out, restart_session=None):
     machine.wait("transparency test window focused", CTL + "transparency status | python3 -c "
                  + shlex.quote(f"import json, sys; sys.exit(json.load(sys.stdin)['window'] != {window_id})"), 20)
 
-    start = state(machine, window_id)
+    start = observations["start"] = state(machine, window_id)
     machine.shot("Flavorings-transparency-start")
     machine.keys("meta_l+backspace")
     deadline = time.monotonic() + 10
@@ -91,7 +104,7 @@ def run(machine, out, restart_session=None):
         if time.monotonic() > deadline:
             break
         time.sleep(0.1)
-    toggled = state(machine, window_id)
+    toggled = observations["toggled"] = state(machine, window_id)
     machine.shot("Flavorings-transparency-toggled")
     machine.keys("meta_l+backspace")
     deadline = time.monotonic() + 10
@@ -99,23 +112,21 @@ def run(machine, out, restart_session=None):
         if time.monotonic() > deadline:
             break
         time.sleep(0.1)
-    restored = state(machine, window_id)
+    restored = observations["restored"] = state(machine, window_id)
     machine.shot("Flavorings-transparency-restored")
     machine.run("systemctl --user stop flavorings-transparency", session=True, check=False)
 
-    observations.update(start=start, toggled=toggled, restored=restored)
-    (out / "Flavorings-transparency.json").write_text(json.dumps(observations, indent=2) + "\n")
     problems = []
     if not start["focused"]:
         problems.append("the test window was not focused before the first press")
     if toggled["override"] == start["override"]:
         problems.append(f"the first press left the override at {start['override']}")
-    if abs(toggled["opacity"] - start["opacity"]) <= 0.005:
+    if toggled["opacity"] == start["opacity"]:
         problems.append(f"the first press left the opacity at {toggled['opacity']} (start {start['opacity']})")
     if restored["override"] != start["override"]:
         problems.append(f"the second press left the override at {restored['override']}, not {start['override']}")
-    if abs(restored["opacity"] - start["opacity"]) > 0.005:
+    # Settled values are the compositor's exact target, so restoration must match exactly.
+    if restored["opacity"] != start["opacity"]:
         problems.append(f"the second press left the opacity at {restored['opacity']}, not {start['opacity']}")
     if problems:
         raise RuntimeError("; ".join(problems))
-    return observations
