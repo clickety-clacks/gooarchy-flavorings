@@ -43,12 +43,11 @@ install: validate-sudoers
 	install -Dm644 tmux/tmux.conf "$(DESTDIR)/etc/tmux.conf"
 	install -Dm644 profile.d/gooarchy-flavorings.sh "$(DESTDIR)/etc/profile.d/gooarchy-flavorings.sh"
 	install -Dm644 xdg/scottland-mimeapps.list "$(DESTDIR)/etc/xdg/scottland-mimeapps.list"
-	install -Dm644 scottland/widgets/weather/widget.toml "$(SCOTTLAND_WIDGETS)/gooarchy-weather/widget.toml"
-	install -Dm644 scottland/widgets/weather/shell.qml "$(SCOTTLAND_WIDGETS)/gooarchy-weather/shell.qml"
-	install -Dm644 scottland/widgets/weather/data.py "$(SCOTTLAND_WIDGETS)/gooarchy-weather/data.py"
-	install -Dm644 scottland/widgets/system-stats/widget.toml "$(SCOTTLAND_WIDGETS)/gooarchy-system-stats/widget.toml"
-	install -Dm644 scottland/widgets/system-stats/shell.qml "$(SCOTTLAND_WIDGETS)/gooarchy-system-stats/shell.qml"
-	install -Dm644 scottland/widgets/system-stats/data.py "$(SCOTTLAND_WIDGETS)/gooarchy-system-stats/data.py"
+	set -e; for widget in weather system-stats; do \
+	  src=scottland/widgets/$$widget; \
+	  install -Dm644 -t "$(SCOTTLAND_WIDGETS)/gooarchy-$$widget" \
+	    "$$src/widget.toml" "$$src/shell.qml" "$$src/data.py" "$$src/WidgetWindow.qml"; \
+	done
 	install -Dm644 licenses/CC0-1.0-Watercolor-Dream-themes-only.txt "$(LICENSE_DIR)/CC0-1.0-Watercolor-Dream-themes-only.txt"
 	set -e; for from in themes/*-light themes/*-dark; do \
 	  [ -d "$$from" ] || continue; theme=$$(basename "$$from"); to="$(THEME_SHARE)/$$theme"; \
