@@ -9,3 +9,4 @@
 # Product checks import these Python commands directly from the checkout.
 /bin/__pycache__/
 /libexec/__pycache__/
+/tests/gui/__pycache__/
