@@ -89,3 +89,37 @@ Scottland's widget root; it does not install into the running system.
 
 ## Choices so far
 - File browser: [Strata](https://github.com/lgse/strata) (Mike, 2026-10-04), installed and set as the file manager.
+
+## Creating a subproject
+
+Commit the component’s executable journey at `components/<name>/tests/e2e/run`.
+For example, an editor component can commit `components/editor/tests/e2e/run`.
+That file declares the component in a fresh checkout. The native command runs
+from the root of the staged revision and can call the component’s existing suite.
+
+On a fleet client, set `ORG_E2E_RUNNER` to the shared Python runner or put
+`org-e2e` on PATH. The normal `make test` now prepares the package root and
+each declared component before running its product checks. Use `make setup`
+to prepare the same harnesses without running the checks. The existing
+hosted fast-check continues to install and exercise the package on its VM.
+
+### Running the installed-package journey
+
+Flavorings and its Sunlight hooks share the installed-package journey at the
+repository root. Initial setup can run before reserving a VM. Before execution,
+set `GOOARCHY_TEST_IMAGE` to the fleet’s read-only Arch image filename and
+`GOOARCHY_VM_IMAGE_SHA256` to its checksum, then repeat `make setup`.
+From the repository root, run
+`sh org-e2e/run linux-vm --memory-mib 4608 --cpus 2`. The VM boots a fresh
+overlay, installs the package and desktop dependencies, and runs
+`make test-installed` as an unprivileged guest user. Its allocation retains
+the serial log.
+
+The source revision defaults to HEAD. Set `FLAVORINGS_REVISION` to stage
+another locally available commit. The VM driver comes from the committed
+checkout HEAD. The staged invocation records both revisions. Rerunning setup
+refreshes the staged source, command and fixture values, and preserves custom
+journey scripts, launchers and extra input files.
+
+For a one-off run in a scratch directory, use
+`tools/setup-subproject DIRECTORY -- COMMAND [ARG ...]`.

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+rev=$(git -C "$root" rev-parse --verify --end-of-options "${FLAVORINGS_REVISION:-HEAD}^{commit}")
+if (($# == 0)); then
+  # The themes, session hook and Sunlight settings are one installed package.
+  "$0" "$root" installed
+  # A committed native entry declares an independent component on checkout.
+  while IFS= read -r -d '' entry; do
+    case "$entry" in
+      components/*/tests/e2e/run)
+        "$0" "$root/${entry%/tests/e2e/run}" -- "./$entry" ;;
+    esac
+  done < <(git -C "$root" ls-tree -rz --name-only "$rev" -- components)
+  exit 0
+fi
+project=${1:?Usage: tools/setup-subproject DIRECTORY [installed|-- COMMAND ...]}
+shift
+runner=${ORG_E2E_RUNNER:-$(command -v org-e2e || :)}
+: "${runner:?Set ORG_E2E_RUNNER or install org-e2e on PATH}"
+setup=(python3 "$runner" setup "$project" --repo "$root" --rev "$rev")
+case "${1:-installed}" in
+  --) shift; exec "${setup[@]}" -- "$@" ;;
+  installed)
+    if (($# > 1)); then echo 'Unexpected arguments for installed' >&2; exit 2; fi
+    git -C "$root" cat-file -e "$rev:tests/e2e/run"
+    wrapper_rev=$(git -C "$root" rev-parse HEAD)
+    driver=$(git -C "$root" show "$wrapper_rev:tools/installed-vm")
+    exec "${setup[@]}" -- bash -c "$driver" installed-vm \
+      "${GOOARCHY_TEST_IMAGE-}" \
+      "${GOOARCHY_VM_IMAGE_SHA256-}" "$wrapper_rev"
+    ;;
+  *) echo 'Supply installed, or -- followed by the new component’s native journey command.' >&2; exit 2 ;;
+esac
