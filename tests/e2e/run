@@ -12,7 +12,10 @@ for session in gooarchy omarchy apply-enabled apply-disabled refresh-failure-man
     if [ "$session" = omarchy ]; then
         mkdir "$omarchy_path"
     fi
+    # gsettings activates gvfsd on the private bus, and gvfsd would mount FUSE
+    # at $runtime/gvfs; the live mountpoint then defeats the scratch cleanup.
     env -i PATH=/usr/bin:/bin HOME="$home" LC_ALL=C OMARCHY_PATH="$omarchy_path" \
+        GVFS_DISABLE_FUSE=1 \
         XDG_CONFIG_HOME="$home/.config" XDG_RUNTIME_DIR="$runtime" \
         dbus-run-session -- sh "$journey" "$session"
 done
